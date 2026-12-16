@@ -1,0 +1,203 @@
+import { distance, duration } from '../lib/format'
+import { metersBetween } from '../lib/geo'
+import type { LegChoice, LngLat, Mode, PathPart, Place, Prefer, TrackPart, Way } from '../lib/types'
+import { MODES } from '../lib/types'
+import type { CarRoute, FootRoute } from '../services/car'
+import { type ParkingSpot, spotLabel } from '../services/parking'
+import { GUESSED_WAIT_MIN } from '../services/rides'
+import type { TransitAnswer } from '../services/transit'
+
+export type Load<T> =
+  | { state: 'loading'; value?: T; at: number }
+  | { state: 'ready'; value: T; at: number }
+  | { state: 'failed'; value?: T; at: number; why: string }
+
+/** Everything that was looked up for one leg. */
+export interface LegData {
+  transit?: Load<TransitAnswer>
+  /** Door to door, for Uber and Lyft. */
+  car?: Load<CarRoute>
+  spots?: Load<ParkingSpot[]>
+  /** Exact drive to a parking place and the walk from there, by parking id. */
+  toSpot?: Record<string, Load<{ car: CarRoute; foot: FootRoute }>>
+  /** Only used when the transit server, which also answers walking, is down. */
+  foot?: Load<FootRoute>
+}
+
+/** One leg, ready to show. */
+export interface LegView {
+  /** Epoch ms the clock starts from: now, or the time that was picked. */
+  start: number
+  ways: Record<Mode, Way | null>
+  /** Every departure that can still be caught, earliest arrival first. */
+  departures: Way[]
+  fastest: Mode | null
+  chosen: Mode
+  spots: ParkingSpot[]
+  spot: ParkingSpot | null
+  tz?: string
+  waitMinutes: number
+}
+
+/** A change costs effort and can go wrong, so it has to save more than 3 minutes to be worth suggesting. */
+const CHANGE_COST_MS = 3 * 60000
+
+const at = (p: { lat: number; lon: number }): LngLat => [p.lon, p.lat]
+
+function stayFirst(way: Way, start: number): Way {
+  const stay = (way.leaveAt - start) / 1000
+  return stay >= 30 ? { ...way, track: [{ kind: 'stay', seconds: stay }, ...way.track] } : way
+}
+
+function carTrack(car: CarRoute): TrackPart[] {
+  const delay = car.delay >= 30 ? car.delay : 0
+  const track: TrackPart[] = [{ kind: 'car', seconds: car.seconds - delay }]
+  if (delay) track.push({ kind: 'delay', seconds: delay })
+  return track
+}
+
+function carPaths(car: CarRoute): PathPart[] {
+  return [
+    { kind: 'car', coords: car.coords },
+    ...car.jams.map((j): PathPart => ({ kind: 'jam', coords: car.coords.slice(j.from, j.to + 1) })),
+  ]
+}
+
+export function trafficNote(car: CarRoute): string | undefined {
+  if (!car.live) return undefined
+  const off = car.versusUsual
+  if (off !== undefined && Math.abs(off) >= 90) {
+    return `${duration(Math.abs(off))} ${off > 0 ? 'slower' : 'quicker'} than usual`
+  }
+  if (off === undefined && car.delay >= 60) return `${duration(car.delay)} of traffic`
+  return 'traffic is normal'
+}
+
+function walkWay(walk: FootRoute, to: Place, start: number): Way {
+  return {
+    id: 'walk',
+    mode: 'walk',
+    title: 'Walk',
+    leaveAt: start,
+    arriveAt: start + walk.seconds * 1000,
+    track: [{ kind: 'walk', seconds: walk.seconds }],
+    paths: [{ kind: 'walk', coords: walk.coords }],
+    steps: [{ kind: 'walk', at: start, title: `Walk to ${to.name}`, detail: `${duration(walk.seconds)}, ${distance(walk.meters)}` }],
+    source: 'distance',
+    meters: walk.meters,
+  }
+}
+
+function rideWay(car: CarRoute, to: Place, start: number, waitMinutes: number): Way {
+  const wait = waitMinutes * 60
+  const pickup = start + wait * 1000
+  return {
+    id: 'ride',
+    mode: 'ride',
+    title: 'Uber or Lyft',
+    leaveAt: start,
+    arriveAt: pickup + car.seconds * 1000,
+    track: [...(wait ? [{ kind: 'wait', seconds: wait } as TrackPart] : []), ...carTrack(car)],
+    paths: carPaths(car),
+    steps: [
+      { kind: 'call', at: start, title: 'Ask for a ride' },
+      { kind: 'car', at: pickup, title: `Ride to ${to.name}`, detail: `${duration(car.seconds)}, ${distance(car.meters)}` },
+    ],
+    source: car.live ? 'live' : 'no-traffic',
+    note: trafficNote(car),
+    meters: car.meters,
+  }
+}
+
+function driveWay(
+  door: CarRoute,
+  to: Place,
+  start: number,
+  spot: ParkingSpot | null,
+  exact?: { car: CarRoute; foot: FootRoute },
+): Way {
+  const car = exact?.car ?? door
+  const parked = start + car.seconds * 1000
+  const walk = spot ? (exact?.foot.seconds ?? spot.walkSeconds) : 0
+  return {
+    id: `drive:${spot?.id ?? 'door'}`,
+    mode: 'drive',
+    title: spot ? 'Drive and park' : 'Drive',
+    leaveAt: start,
+    arriveAt: parked + walk * 1000,
+    track: [...carTrack(car), ...(walk >= 30 ? [{ kind: 'walk', seconds: walk } as TrackPart] : [])],
+    paths: [...carPaths(car), ...(exact ? [{ kind: 'walk', coords: exact.foot.coords } as PathPart] : [])],
+    steps: [
+      {
+        kind: 'car',
+        at: start,
+        title: `Drive to ${spot ? spotLabel(spot) : to.name}`,
+        detail: `${duration(car.seconds)}, ${distance(car.meters)}`,
+        turns: car.turns.map((t) => `${t.text}, ${distance(t.meters)}`),
+      },
+      { kind: 'park', at: parked, title: spot ? `Park at ${spotLabel(spot)}` : 'Find parking' },
+      ...(spot
+        ? [
+            {
+              kind: 'walk' as const,
+              at: parked,
+              title: `Walk to ${to.name}`,
+              detail: `${duration(walk)}, ${distance(exact?.foot.meters ?? spot.meters * 1.3)}`,
+            },
+          ]
+        : []),
+    ],
+    source: car.live ? 'live' : 'no-traffic',
+    note: trafficNote(car),
+    meters: car.meters,
+  }
+}
+
+export function viewLeg(
+  from: Place,
+  to: Place,
+  data: LegData | undefined,
+  choice: LegChoice = {},
+  prefer: Prefer = 'fastest',
+  now: number = Date.now(),
+): LegView {
+  const start = Math.max(now, choice.leaveAt ?? 0)
+  const transit = data?.transit?.value
+  const departures = (transit?.ways ?? []).filter((w) => w.leaveAt >= start - 45000).map((w) => stayFirst(w, start))
+  const suggested = departures.reduce<Way | null>((best, w) => {
+    const cost = (x: Way) => x.arriveAt + (x.changes ?? 0) * CHANGE_COST_MS
+    return !best || cost(w) < cost(best) ? w : best
+  }, null)
+
+  const foot = transit?.walk ?? data?.foot?.value
+  const car = data?.car?.value
+  const spots = data?.spots?.value ?? []
+  const spot = spots.find((s) => s.id === choice.spot) ?? spots[0] ?? null
+  const waitMinutes = choice.wait ?? GUESSED_WAIT_MIN
+
+  const ways: LegView['ways'] = {
+    transit: departures.find((w) => w.id === choice.departure) ?? suggested,
+    walk: foot ? walkWay(foot, to, start) : null,
+    ride: car ? rideWay(car, to, start, waitMinutes) : null,
+    drive: car ? driveWay(car, to, start, spot, spot ? data?.toSpot?.[spot.id]?.value : undefined) : null,
+  }
+  const fastest = MODES.reduce<Mode | null>((best, m) => {
+    const w = ways[m]
+    return w && (!best || w.arriveAt < ways[best]!.arriveAt) ? m : best
+  }, null)
+  const liked = prefer === 'fastest' ? fastest : prefer
+
+  return {
+    start,
+    ways,
+    departures,
+    fastest,
+    chosen: choice.mode ?? liked ?? (metersBetween(at(from), at(to)) < 1200 ? 'walk' : 'transit'),
+    spots,
+    spot,
+    tz: transit?.tz,
+    waitMinutes,
+  }
+}
+
+export const travelSeconds = (way: Way, start: number) => (way.arriveAt - start) / 1000

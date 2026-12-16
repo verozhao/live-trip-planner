@@ -1,0 +1,1575 @@
+/* Besley comes from the lettering on national park signs, Overpass from the lettering on highway signs. */
+@import '@fontsource-variable/besley/wght.css';
+@import '@fontsource-variable/overpass/wght.css';
+
+:root {
+  --sign: #0e4636;
+  --sign-deep: #0a3529;
+  --sign-lift: #1a5645;
+  --cream: #f7f0de;
+  --soft: #c3cfbd;
+  --lamp: #ffc247;
+  --late: #ffa08d;
+  --brake: #ff4b3a;
+  --ink: #0a0f1d;
+  --rail: 12px;
+  --place: 'Besley Variable', 'Besley', Georgia, 'Songti SC', serif;
+  --plain: 'Overpass Variable', 'Overpass', 'Helvetica Neue', 'PingFang SC', sans-serif;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  background: #131a2c;
+  color: var(--cream);
+  font: 400 15px/1.4 var(--plain);
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-align: left;
+}
+
+ol,
+ul {
+  list-style: none;
+  padding: 0;
+}
+
+a {
+  color: inherit;
+  text-underline-offset: 3px;
+}
+
+:focus-visible {
+  outline: 3px solid var(--lamp);
+  outline-offset: 2px;
+}
+
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.app {
+  position: fixed;
+  inset: 0;
+}
+
+/* ------------------------------------------------------------------ map */
+
+.map,
+.map-canvas {
+  position: absolute;
+  inset: 0;
+}
+
+.map-canvas.maplibregl-map {
+  position: absolute;
+  font: inherit;
+}
+
+.map-failed {
+  position: absolute;
+  top: 24px;
+  right: 24px;
+  max-width: 320px;
+}
+
+.maplibregl-ctrl-top-right {
+  top: 8px;
+  right: 8px;
+}
+
+.maplibregl-ctrl-group:not(:empty) {
+  background: var(--sign);
+  border-radius: 10px;
+  box-shadow: none;
+  overflow: hidden;
+}
+
+.maplibregl-ctrl-group button {
+  width: 38px;
+  height: 38px;
+}
+
+.maplibregl-ctrl-group button + button {
+  border-top: 1px solid var(--sign-lift);
+}
+
+.maplibregl-ctrl-group button .maplibregl-ctrl-icon {
+  filter: invert(1) brightness(1.6);
+}
+
+.maplibregl-ctrl-group button:not(:disabled):hover {
+  background: var(--sign-lift);
+}
+
+.maplibregl-ctrl.maplibregl-ctrl-attrib {
+  background: color-mix(in srgb, var(--ink) 62%, transparent);
+  color: var(--cream);
+  font-size: 11.5px;
+}
+
+.maplibregl-ctrl-attrib a {
+  color: inherit;
+}
+
+.maplibregl-ctrl-attrib-button {
+  filter: invert(1);
+}
+
+[data-look='day'] .maplibregl-ctrl.maplibregl-ctrl-attrib {
+  background: rgb(255 255 255 / 0.72);
+  color: #26332e;
+}
+
+.pin {
+  width: 22px;
+  height: 22px;
+  border: 6px solid var(--cream);
+  border-radius: 50%;
+  background: var(--ink);
+  box-shadow: 0 0 0 3px var(--ink);
+  z-index: 3;
+}
+
+.pin-name {
+  position: absolute;
+  left: 25px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: max-content;
+  max-width: 190px;
+  font: 600 16px/1.1 var(--place);
+  color: var(--cream);
+  /* Dark edge all around, so the name reads on any street. */
+  text-shadow:
+    0 0 3px var(--ink),
+    0 0 3px var(--ink),
+    0 0 6px var(--ink),
+    0 0 12px var(--ink);
+}
+
+.pin-left .pin-name {
+  left: auto;
+  right: 25px;
+  text-align: right;
+}
+
+[data-look='day'] .pin {
+  border-color: var(--sign);
+  background: #fff;
+  box-shadow: 0 0 0 3px #fff;
+}
+
+[data-look='day'] .pin-name {
+  color: #0a3529;
+  text-shadow:
+    0 0 3px #fff,
+    0 0 3px #fff,
+    0 0 6px #fff,
+    0 0 12px #fff;
+}
+
+/* Small guide signs standing on the lines. */
+.plate {
+  z-index: 2;
+  padding: 7px 9px 5px;
+  border-radius: 7px;
+  background: var(--sign);
+  color: var(--cream);
+  font-weight: 700;
+  font-size: 13.5px;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow:
+    inset 0 0 0 2px var(--sign),
+    inset 0 0 0 3.5px var(--cream);
+}
+
+.plate:hover {
+  background: var(--sign-lift);
+}
+
+.plate-lit,
+.plate-lit:hover {
+  background: var(--lamp);
+  color: var(--ink);
+  font-size: 15px;
+  box-shadow:
+    inset 0 0 0 2px var(--lamp),
+    inset 0 0 0 3.5px var(--ink);
+}
+
+.p-sign {
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+  background: var(--cream);
+  color: var(--sign);
+  font-weight: 800;
+  font-size: 15px;
+  line-height: 27px;
+  text-align: center;
+  box-shadow: 0 0 0 2px var(--ink);
+}
+
+.p-sign-on {
+  width: 32px;
+  height: 32px;
+  font-size: 20px;
+  line-height: 36px;
+  background: var(--lamp);
+  color: var(--ink);
+  z-index: 4;
+}
+
+/* ------------------------------------------------------------------ opening */
+
+.opening {
+  position: absolute;
+  inset: auto 0 0 0;
+  padding: 24vh 6vw max(9vh, 48px);
+  background: linear-gradient(to top, var(--ink) 4%, color-mix(in srgb, var(--ink) 78%, transparent) 48%, transparent);
+  pointer-events: none;
+}
+
+.opening > * {
+  pointer-events: auto;
+}
+
+.opening h1 {
+  font: 500 clamp(50px, 9.4vw, 142px) / 0.92 var(--place);
+  letter-spacing: -0.03em;
+  max-width: 9ch;
+}
+
+.opening > p {
+  margin: max(34px, 2.6vw) 0 20px;
+  max-width: 44ch;
+  font-size: clamp(16px, 1.4vw, 19px);
+  color: var(--cream);
+}
+
+.opening .search,
+.opening .paste {
+  max-width: 560px;
+}
+
+.opening .search-field {
+  height: 62px;
+  font-size: 20px;
+  padding-inline: 20px;
+}
+
+.opening .search-list {
+  bottom: calc(100% + 8px);
+  top: auto;
+}
+
+.opening > .text-button {
+  margin-top: 14px;
+}
+
+.app-opening .maplibregl-ctrl-group {
+  display: none;
+}
+
+/* ------------------------------------------------------------------ the sign */
+
+.sign {
+  position: absolute;
+  inset: 14px auto 14px 14px;
+  width: 436px;
+  display: flex;
+  flex-direction: column;
+  border-radius: 24px;
+  background: var(--sign);
+}
+
+/* Guide signs have a light border set in from the edge. */
+.sign::after,
+.settings-inner::after {
+  content: '';
+  position: absolute;
+  inset: 6px;
+  border: 2px solid var(--cream);
+  border-radius: 18px;
+  pointer-events: none;
+}
+
+.sign-scroll {
+  margin: 8px;
+  padding: 22px 20px 20px;
+  border-radius: 16px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--sign-lift) transparent;
+  flex: 1;
+}
+
+.grabber {
+  display: none;
+}
+
+.trip-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 26px;
+}
+
+.trip-head h1 {
+  font: 500 34px/1 var(--place);
+  letter-spacing: -0.015em;
+}
+
+.trip-head p {
+  margin-top: 7px;
+  color: var(--soft);
+}
+
+.prefer select {
+  appearance: none;
+  background: none;
+  border: 0;
+  border-bottom: 1.5px solid var(--lamp);
+  border-radius: 0;
+  color: var(--cream);
+  font-weight: 600;
+  padding: 0 0 1px;
+  cursor: pointer;
+  field-sizing: content;
+}
+
+.prefer option {
+  background: var(--sign-deep);
+}
+
+.head-buttons {
+  display: flex;
+  gap: 4px;
+}
+
+.icon-button {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  flex: none;
+}
+
+.icon-button:hover {
+  background: var(--sign-lift);
+}
+
+.text-button {
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-thickness: 1.5px;
+  text-decoration-color: var(--lamp);
+  text-underline-offset: 4px;
+}
+
+.text-button:hover {
+  text-decoration-thickness: 3px;
+}
+
+.button {
+  display: inline-block;
+  padding: 11px 15px 8px;
+  border-radius: 9px;
+  background: var(--cream);
+  color: var(--sign-deep);
+  font-weight: 700;
+  line-height: 1.2;
+  text-decoration: none;
+  text-align: center;
+}
+
+.button:hover {
+  background: #fff;
+}
+
+.button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* ------------------------------------------------------------------ the trip as one line */
+
+.trip > li {
+  position: relative;
+}
+
+/* Dim line behind every row. */
+.trip > li::before {
+  content: '';
+  position: absolute;
+  left: calc(var(--rail) - 2.5px);
+  top: 0;
+  bottom: 0;
+  width: 5px;
+  background: color-mix(in srgb, var(--cream) 26%, var(--sign));
+}
+
+.trip > li:first-child::before {
+  top: 16px;
+}
+
+.trip > li:last-child::before {
+  bottom: calc(100% - 16px);
+}
+
+/* The half of the line next to a stop lights up together with the open part. */
+.trip > .lit-below::before {
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--cream) 26%, var(--sign)) 16px, var(--cream) 16px);
+}
+
+.trip > .lit-above::before {
+  background: linear-gradient(to bottom, var(--cream) 16px, color-mix(in srgb, var(--cream) 26%, var(--sign)) 16px);
+}
+
+.trip-moving > li::before {
+  background: repeating-linear-gradient(to bottom, color-mix(in srgb, var(--cream) 34%, var(--sign)) 0 5px, transparent 5px 11px);
+}
+
+.stop {
+  position: relative;
+  display: grid;
+  grid-template-columns: 24px 1fr auto;
+  gap: 14px;
+  align-items: start;
+  border-radius: 10px;
+}
+
+.stop-held {
+  background: var(--sign-lift);
+}
+
+.stop-ring {
+  width: 24px;
+  height: 24px;
+  margin-top: 3px;
+  border: 6px solid var(--cream);
+  border-radius: 50%;
+  background: var(--sign);
+  box-shadow: 0 0 0 4px var(--sign);
+  cursor: grab;
+  touch-action: none;
+}
+
+.stop-held .stop-ring {
+  cursor: grabbing;
+  background: var(--lamp);
+}
+
+.stop-text {
+  display: block;
+  min-width: 0;
+  padding: 3px 0 4px;
+}
+
+.stop-name {
+  display: block;
+  font: 600 22px/1.15 var(--place);
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+.stop-address {
+  display: block;
+  margin-top: 4px;
+  color: var(--soft);
+  font-size: 14px;
+  line-height: 1.3;
+}
+
+.stop-rename {
+  width: 100%;
+  font: 600 22px/1.15 var(--place);
+  background: var(--sign-deep);
+  border: 0;
+  border-radius: 6px;
+  padding: 2px 8px;
+  margin-left: -8px;
+}
+
+.stop-more {
+  margin-top: -5px;
+  color: var(--soft);
+}
+
+.menu {
+  position: absolute;
+  right: 0;
+  top: 34px;
+  z-index: 5;
+  min-width: 150px;
+  padding: 6px;
+  border-radius: 10px;
+  background: var(--cream);
+  color: var(--sign-deep);
+  box-shadow: 0 8px 28px rgb(4 20 15 / 0.5);
+}
+
+.menu button {
+  display: block;
+  width: 100%;
+  padding: 10px 12px 7px;
+  border-radius: 6px;
+  font-weight: 600;
+}
+
+.menu button:hover {
+  background: rgb(14 70 54 / 0.12);
+}
+
+/* ------------------------------------------------------------------ a closed part */
+
+.leg {
+  min-height: 70px;
+  padding-left: 38px;
+}
+
+.leg-closed {
+  display: block;
+  width: 100%;
+  padding: 14px 10px 18px 0;
+  color: var(--soft);
+}
+
+.leg-closed:hover {
+  color: var(--cream);
+}
+
+.trip > .leg:has(.leg-closed:hover)::before {
+  background: color-mix(in srgb, var(--cream) 62%, var(--sign));
+}
+
+.leg-line {
+  display: block;
+}
+
+.leg-line b {
+  font: 600 17px/1 var(--place);
+  color: var(--cream);
+  margin-right: 5px;
+}
+
+.leg-line i {
+  font-style: normal;
+  margin-left: 8px;
+}
+
+.late,
+.leg-line .late {
+  color: var(--late);
+}
+
+/* ------------------------------------------------------------------ an open part */
+
+.trip > .leg-is-open {
+  padding-left: 0;
+}
+
+.trip > .leg-is-open::before {
+  display: none;
+}
+
+.leg-open {
+  outline: none;
+}
+
+[data-stop] {
+  scroll-margin-top: 6px;
+}
+
+.compare {
+  position: relative;
+  padding: 10px 0 18px 38px;
+}
+
+.compare::before {
+  content: '';
+  position: absolute;
+  left: calc(var(--rail) - 2.5px);
+  top: 0;
+  bottom: 0;
+  width: 5px;
+  background: var(--cream);
+}
+
+.leg-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+
+.leg-big {
+  font: 500 62px/0.95 var(--place);
+  letter-spacing: -0.035em;
+}
+
+.leg-sentence {
+  margin-top: 8px;
+  font-size: 17px;
+  line-height: 1.35;
+}
+
+.leave {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-top: 4px;
+  color: var(--soft);
+}
+
+.leave .text-button {
+  color: var(--cream);
+}
+
+.leave input {
+  background: var(--sign-deep);
+  border: 0;
+  border-radius: 7px;
+  padding: 7px 10px 5px;
+}
+
+/* All four ways drawn to one clock. */
+.ways {
+  position: relative;
+  margin: 18px -8px 4px;
+  padding: 24px 8px 0;
+}
+
+.clock {
+  position: absolute;
+  inset: 0 8px;
+  font-size: 12.5px;
+  font-feature-settings: 'tnum';
+  color: var(--soft);
+  pointer-events: none;
+}
+
+.clock span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  transform: translateX(-50%);
+}
+
+.clock span::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 21px;
+  bottom: 0;
+  width: 1px;
+  background: color-mix(in srgb, var(--cream) 20%, transparent);
+}
+
+.clock .clock-now {
+  left: 0;
+  transform: none;
+  color: var(--cream);
+  font-weight: 600;
+}
+
+.clock .clock-now::after {
+  left: 0;
+  background: color-mix(in srgb, var(--cream) 55%, transparent);
+}
+
+.way {
+  position: relative;
+  display: block;
+  width: calc(100% + 16px);
+  margin: 0 -8px;
+  padding: 10px 8px 9px;
+  border-radius: 9px;
+  color: color-mix(in srgb, var(--cream) 78%, var(--sign));
+}
+
+.way .track {
+  opacity: 0.62;
+}
+
+.way:hover .track {
+  opacity: 0.85;
+}
+
+.way:hover {
+  color: var(--cream);
+}
+
+.way-on {
+  background: color-mix(in srgb, var(--cream) 11%, transparent);
+  color: var(--cream);
+}
+
+.way-on .track,
+.way-on:hover .track {
+  opacity: 1;
+}
+
+.way-text {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  margin-bottom: 6px;
+}
+
+.way-name {
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.way-note {
+  font-size: 13.5px;
+  white-space: nowrap;
+}
+
+.way-time {
+  margin-left: auto;
+  font: 600 19px/1 var(--place);
+  white-space: nowrap;
+}
+
+.track {
+  position: relative;
+  display: block;
+  height: 18px;
+}
+
+.track-over {
+  mask-image: linear-gradient(to right, #000 82%, transparent);
+}
+
+.part {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: grid;
+  place-items: center;
+  min-width: 3px;
+  overflow: hidden;
+}
+
+.part b {
+  font-size: 12px;
+  line-height: 1;
+  padding-top: 2px;
+  white-space: nowrap;
+}
+
+.part-walk {
+  background: radial-gradient(circle closest-side, var(--cream) 92%, transparent) 0 50% / 8px 5px repeat-x;
+}
+
+.part-stay {
+  background: linear-gradient(var(--cream), var(--cream)) 0 50% / 100% 1px no-repeat;
+  opacity: 0.45;
+}
+
+.part-wait {
+  margin-block: 4px;
+  border: 1.5px solid color-mix(in srgb, var(--cream) 80%, transparent);
+  border-radius: 3px;
+}
+
+.part-transit {
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1.5px var(--cream);
+}
+
+.part-car {
+  background: var(--lamp);
+  border-radius: 3px 0 0 3px;
+}
+
+.part-car:last-child,
+.part-car:has(+ .part-walk),
+.part-car:has(+ .part-park) {
+  border-radius: 3px;
+}
+
+.part-delay {
+  background: var(--brake);
+  border-radius: 0 3px 3px 0;
+}
+
+.part-park {
+  position: absolute;
+  top: 0;
+  width: 18px;
+  height: 18px;
+  margin-left: -9px;
+  border-radius: 4px;
+  background: var(--cream);
+  color: var(--sign-deep);
+  font-weight: 800;
+  font-size: 12.5px;
+  line-height: 20.5px;
+  text-align: center;
+}
+
+.track-thin {
+  height: 6px;
+  margin-top: 9px;
+  opacity: 0.55;
+}
+
+.leg-closed:hover .track-thin {
+  opacity: 0.95;
+}
+
+.track-thin .part-walk {
+  background-size: 6px 4px;
+}
+
+.track-thin .part-wait {
+  margin-block: 1px;
+  border-width: 1px;
+}
+
+.track-thin .part-transit {
+  box-shadow: none;
+}
+
+.traffic-line,
+.far {
+  margin-top: 12px;
+  color: var(--soft);
+}
+
+.traffic-line .text-button {
+  color: var(--cream);
+}
+
+.far {
+  padding-left: 38px;
+}
+
+.later {
+  margin-top: 14px;
+}
+
+.later h3 {
+  font: inherit;
+  color: var(--soft);
+  margin-bottom: 2px;
+}
+
+.later button {
+  display: grid;
+  grid-template-columns: 72px 1fr auto;
+  gap: 8px;
+  width: calc(100% + 16px);
+  margin: 0 -8px;
+  padding: 8px 8px 5px;
+  border-radius: 7px;
+  font-feature-settings: 'tnum';
+}
+
+.later button:hover {
+  background: var(--sign-lift);
+}
+
+.later b {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.credit {
+  margin-top: 10px;
+  font-size: 13px;
+  color: var(--soft);
+}
+
+/* ------------------------------------------------------------------ steps along the line */
+
+.step {
+  position: relative;
+  padding: 10px 0 14px 38px;
+}
+
+.step::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--rail) - 4px);
+  width: 8px;
+}
+
+.step-walk::before {
+  background: radial-gradient(circle closest-side, var(--cream) 92%, transparent) 50% 1px / 8px 11px repeat-y;
+}
+
+.step-board::before {
+  left: calc(var(--rail) - 5.5px);
+  width: 11px;
+  border-radius: 4px;
+  background: var(--line);
+  box-shadow: inset 0 0 0 1.5px var(--cream);
+}
+
+.step-car::before {
+  background: var(--lamp);
+  border-radius: 4px;
+}
+
+.step-call::before,
+.step-park::before {
+  border: 2px solid var(--cream);
+  border-radius: 4px;
+  opacity: 0.75;
+}
+
+.step-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.step-title {
+  font-weight: 600;
+  font-size: 16px;
+  line-height: 1.35;
+}
+
+.badge {
+  display: inline-block;
+  margin-right: 7px;
+  padding: 4px 7px 2px;
+  border-radius: 4px;
+  box-shadow: 0 0 0 1.5px var(--cream);
+  font-weight: 700;
+  font-size: 13.5px;
+  line-height: 1.1;
+  vertical-align: 1px;
+}
+
+.step-time {
+  flex: none;
+  font-weight: 600;
+  font-feature-settings: 'tnum';
+  text-align: right;
+}
+
+.step-time s {
+  display: block;
+  font-weight: 400;
+  font-size: 13.5px;
+  color: var(--soft);
+}
+
+.step-detail,
+.step-live {
+  margin-top: 3px;
+  color: var(--soft);
+  font-size: 14.5px;
+}
+
+.step-live {
+  color: var(--lamp);
+}
+
+.fold,
+.passes {
+  margin-top: 8px;
+  font-size: 14.5px;
+}
+
+.fold summary {
+  width: fit-content;
+  cursor: pointer;
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: var(--lamp);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 4px;
+  list-style: none;
+}
+
+.fold summary::-webkit-details-marker {
+  display: none;
+}
+
+.fold ol,
+.fold ul,
+.passes ol {
+  margin-top: 8px;
+  color: var(--soft);
+}
+
+.fold li,
+.passes li {
+  padding: 4px 0;
+}
+
+.fold b {
+  color: var(--cream);
+  font-weight: 600;
+}
+
+.fold p {
+  white-space: pre-line;
+}
+
+.extras {
+  margin-top: 8px;
+}
+
+.ride-apps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.stepper {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.stepper button {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 9px;
+  background: var(--sign-deep);
+}
+
+.stepper button:hover {
+  background: var(--sign-lift);
+}
+
+.stepper output {
+  min-width: 78px;
+  text-align: center;
+  font: 600 19px/1 var(--place);
+}
+
+.stepper span {
+  margin-right: 8px;
+}
+
+.spots {
+  border: 0;
+  padding: 0;
+  margin: 0 -8px;
+}
+
+.spot {
+  display: grid;
+  grid-template-columns: 20px 1fr auto;
+  gap: 10px;
+  align-items: start;
+  padding: 9px 8px 7px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.spot:hover {
+  background: color-mix(in srgb, var(--cream) 7%, transparent);
+}
+
+.spot-on {
+  background: color-mix(in srgb, var(--cream) 11%, transparent);
+}
+
+.spot input {
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  margin: 1px 0 0;
+  border: 2px solid var(--cream);
+  border-radius: 50%;
+}
+
+.spot input:checked {
+  border-width: 5px;
+  background: var(--sign);
+}
+
+.spot b {
+  display: block;
+  font-weight: 600;
+}
+
+.spot small {
+  display: block;
+  font-size: 13.5px;
+  color: var(--soft);
+}
+
+.spot small.late {
+  color: var(--late);
+}
+
+.spot em {
+  font-style: normal;
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------ adding places */
+
+.add {
+  display: grid;
+  grid-template-columns: 24px 1fr;
+  gap: 14px;
+  margin-top: 26px;
+}
+
+.add-ring {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-top: 13px;
+  border-radius: 50%;
+  border: 2px dashed var(--soft);
+  color: var(--soft);
+}
+
+.add-ring svg {
+  width: 12px;
+  height: 12px;
+  stroke-width: 3;
+}
+
+.search {
+  position: relative;
+}
+
+.search-field,
+.paste textarea,
+.key-row input {
+  width: 100%;
+  height: 50px;
+  padding: 4px 16px 0;
+  border: 0;
+  border-radius: 10px;
+  background: var(--cream);
+  color: var(--sign-deep);
+  font-size: 17px;
+  font-weight: 500;
+}
+
+.search-field::placeholder,
+.paste textarea::placeholder {
+  color: #5d7165;
+  opacity: 1;
+}
+
+.search-busy {
+  position: absolute;
+  right: 16px;
+  top: 19px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--sign);
+  animation: busy 0.9s ease-in-out infinite alternate;
+}
+
+@keyframes busy {
+  to {
+    opacity: 0.15;
+  }
+}
+
+.opening .search-busy {
+  top: 25px;
+}
+
+.search-list {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 6;
+  max-height: 330px;
+  overflow: auto;
+  padding: 6px;
+  border-radius: 12px;
+  background: var(--cream);
+  color: var(--sign-deep);
+  box-shadow: 0 10px 36px rgb(4 12 20 / 0.5);
+}
+
+/* Inside the sign the list pushes things down instead of covering the stops above it. */
+.sign .search-list {
+  position: static;
+  margin-top: 6px;
+  max-height: none;
+  box-shadow: none;
+}
+
+.search-row {
+  padding: 9px 11px 7px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.search-row-on {
+  background: rgb(14 70 54 / 0.13);
+}
+
+.search-row b {
+  display: block;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.search-row span {
+  display: block;
+  font-size: 14px;
+  line-height: 1.3;
+  color: #4b6156;
+}
+
+.search-row .search-here {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.search-message {
+  color: var(--late);
+}
+
+.search-message:not(:empty) {
+  margin-top: 8px;
+}
+
+.paste label {
+  display: block;
+  margin-bottom: 8px;
+}
+
+.paste textarea {
+  height: auto;
+  min-height: 132px;
+  padding: 12px 16px;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.paste [role='alert'] {
+  margin-top: 8px;
+  color: var(--late);
+}
+
+.paste-actions {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin-top: 10px;
+}
+
+.trip-foot {
+  display: flex;
+  gap: 22px;
+  margin: 18px 0 0 38px;
+}
+
+.trip-foot .text-button {
+  color: var(--soft);
+}
+
+/* ------------------------------------------------------------------ settings and messages */
+
+.settings {
+  margin: auto;
+  width: min(540px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: 0;
+  border: 0;
+  border-radius: 24px;
+  background: var(--sign);
+  color: var(--cream);
+  overflow: visible;
+}
+
+.settings::backdrop {
+  background: rgb(6 10 20 / 0.66);
+}
+
+.settings-inner {
+  position: relative;
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  padding: 34px 34px 32px;
+}
+
+.settings h2 {
+  font: 600 26px/1.1 var(--place);
+  margin-bottom: 10px;
+}
+
+.settings h2:not(:first-of-type) {
+  margin-top: 30px;
+}
+
+.settings-close {
+  float: right;
+  margin: -8px -8px 0 0;
+}
+
+.how {
+  margin: 12px 0 16px;
+  padding-left: 20px;
+  list-style: decimal;
+}
+
+.how li {
+  padding: 3px 0;
+}
+
+.key-form label {
+  display: block;
+  margin-bottom: 5px;
+  font-weight: 600;
+}
+
+.key-row {
+  display: flex;
+  gap: 8px;
+}
+
+.key-row .button {
+  flex: none;
+  padding-inline: 20px;
+}
+
+.key-good,
+.key-bad {
+  margin-top: 8px;
+}
+
+.key-good {
+  color: var(--lamp);
+}
+
+.key-bad {
+  color: var(--late);
+}
+
+.fine {
+  margin-top: 6px;
+  color: var(--soft);
+  font-size: 14px;
+}
+
+.choice label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+  cursor: pointer;
+}
+
+.choice input {
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  margin: 0 0 3px;
+  border: 2px solid var(--cream);
+  border-radius: 50%;
+}
+
+.choice input:checked {
+  border-width: 5px;
+}
+
+.sources li {
+  padding: 4px 0;
+  color: var(--soft);
+}
+
+.sources a {
+  color: var(--cream);
+}
+
+.toast {
+  position: absolute;
+  left: 50%;
+  bottom: 30px;
+  z-index: 20;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  max-width: calc(100vw - 32px);
+  padding: 15px 20px 12px;
+  border-radius: 12px;
+  background: var(--cream);
+  color: var(--sign-deep);
+  font-weight: 500;
+  box-shadow: 0 10px 36px rgb(4 12 20 / 0.5);
+}
+
+.toast .text-button {
+  flex: none;
+  text-decoration-color: currentColor;
+}
+
+@media (min-width: 860px) {
+  .app-planning .toast {
+    left: calc(50% + 225px);
+  }
+}
+
+/* ------------------------------------------------------------------ phone: the sign is a sheet */
+
+@media (max-width: 859px) {
+  .sign {
+    inset: auto 0 0 0;
+    width: auto;
+    border-radius: 24px 24px 0 0;
+    transition: height 0.32s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  .sign::after {
+    border-bottom: 0;
+    border-radius: 18px 18px 0 0;
+    bottom: 0;
+  }
+
+  .sign-low {
+    height: 152px;
+  }
+
+  .sign-mid {
+    height: 57dvh;
+  }
+
+  .sign-high {
+    height: calc(100dvh - 54px);
+  }
+
+  .sign-dragging {
+    transition: none;
+  }
+
+  .sign-scroll {
+    margin: 0 8px;
+    padding: 2px 14px calc(26px + env(safe-area-inset-bottom));
+    border-radius: 0;
+  }
+
+  .grabber {
+    display: block;
+    height: 30px;
+    flex: none;
+    touch-action: none;
+    cursor: grab;
+    position: relative;
+    z-index: 1;
+  }
+
+  .grabber::before {
+    content: '';
+    display: block;
+    width: 46px;
+    height: 5px;
+    margin: 16px auto 0;
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--cream) 50%, var(--sign));
+  }
+
+  .trip-head {
+    margin-bottom: 20px;
+  }
+
+  .pin-name {
+    max-width: 130px;
+    font-size: 15px;
+  }
+
+  .maplibregl-ctrl-group:has(.maplibregl-ctrl-zoom-in) {
+    display: none;
+  }
+
+  .app:has(.sign-low) .maplibregl-ctrl-bottom-right {
+    bottom: 152px;
+  }
+
+  .app:has(.sign-mid) .maplibregl-ctrl-bottom-right {
+    bottom: 57dvh;
+  }
+
+  .opening {
+    padding: 22vh 20px calc(30px + env(safe-area-inset-bottom));
+  }
+
+  .app-opening .maplibregl-ctrl-bottom-right {
+    bottom: auto;
+    top: 0;
+  }
+
+  .toast {
+    bottom: auto;
+    top: 16px;
+    width: max-content;
+  }
+
+  .settings-inner {
+    padding: 28px 24px;
+  }
+
+  .key-row {
+    flex-direction: column;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
