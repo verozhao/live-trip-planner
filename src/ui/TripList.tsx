@@ -56,8 +56,6 @@ export function TripList(props: Props) {
   const grab = (index: number) => (e: PointerEvent<HTMLButtonElement>) => {
     if (e.button !== 0 || trip.stops.length < 2) return
     e.preventDefault()
-    const grip = e.currentTarget
-    grip.setPointerCapture(e.pointerId)
     let to = index
     let moved = false
     const move = (ev: globalThis.PointerEvent) => {
@@ -72,9 +70,9 @@ export function TripList(props: Props) {
       setHeld({ from: index, to })
     }
     const end = () => {
-      grip.removeEventListener('pointermove', move)
-      grip.removeEventListener('pointerup', end)
-      grip.removeEventListener('pointercancel', cancel)
+      removeEventListener('pointermove', move)
+      removeEventListener('pointerup', end)
+      removeEventListener('pointercancel', cancel)
       setHeld(null)
       if (to !== index) props.onMove(index, to)
     }
@@ -82,9 +80,10 @@ export function TripList(props: Props) {
       to = index
       end()
     }
-    grip.addEventListener('pointermove', move)
-    grip.addEventListener('pointerup', end)
-    grip.addEventListener('pointercancel', cancel)
+    // On the window, because the ring itself changes place in the page during the drag and would lose the pointer.
+    addEventListener('pointermove', move)
+    addEventListener('pointerup', end)
+    addEventListener('pointercancel', cancel)
   }
 
   // While a stop is held, the list shows the order it would have.

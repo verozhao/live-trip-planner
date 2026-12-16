@@ -3,6 +3,7 @@ import { clock, clockShort, distance, duration, fromWallTime, wallTime } from '.
 import type { LegChoice, Mode, Stop, Way } from '../lib/types'
 import { MODES } from '../lib/types'
 import { type LegData, type LegView, type Load, travelSeconds } from '../plan/compose'
+import { NO_ROAD } from '../plan/loader'
 import { type ParkingSpot, spotHeroLink } from '../services/parking'
 import { googleMapsLink, lyftLink, uberLink } from '../services/rides'
 import { CloseIcon, MinusIcon, PlusIcon } from './icons'
@@ -36,7 +37,7 @@ function missing(mode: Mode, d: LegData | undefined): string {
     return why(d?.transit) ?? 'Looking up departures'
   }
   if (mode === 'walk') {
-    if (d?.transit?.value && d.foot?.state !== 'loading') return 'Over two hours on foot'
+    if (d?.transit?.value && (!d.foot || d.foot.state === 'ready')) return 'Over two hours on foot'
     return why(d?.foot) ?? (d?.transit?.state === 'failed' && !d.foot ? d.transit.why : 'Working out the walk')
   }
   return why(d?.car) ?? 'Working out the drive'
@@ -307,9 +308,11 @@ export function OpenLeg(props: Props) {
         {failed && (
           <p className="traffic-line" role="status">
             {failed}{' '}
-            <button type="button" className="text-button" onClick={onRetry}>
-              Try again
-            </button>
+            {failed !== NO_ROAD && (
+              <button type="button" className="text-button" onClick={onRetry}>
+                Try again
+              </button>
+            )}
           </p>
         )}
         {(view.chosen === 'ride' || view.chosen === 'drive') && way && <TrafficLine {...props} />}

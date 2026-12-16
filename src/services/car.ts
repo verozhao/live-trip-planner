@@ -1,5 +1,5 @@
 import { isoTime } from '../lib/format'
-import { decodeLine } from '../lib/geo'
+import { decodeLine, metersBetween } from '../lib/geo'
 import { getJson, HttpError, spaced } from '../lib/net'
 import type { LngLat } from '../lib/types'
 
@@ -27,6 +27,15 @@ export interface FootRoute {
   seconds: number
   meters: number
   coords: LngLat[]
+}
+
+/** No drive or walk is possible here, so asking again will not help. */
+export class NoRoad extends Error {}
+
+/** Both services answer an impossible trip with error 400 and say why in the body. */
+function roadError(e: unknown): unknown {
+  const impossible = e instanceof HttpError && e.status === 400 && /NoRoute|NoSegment|NO_ROUTE_FOUND|MAP_MATCHING_FAILURE/.test(e.body)
+  return impossible ? new NoRoad() : e
 }
 
 type Point = { lat: number; lon: number }
@@ -104,9 +113,19 @@ function readOsrmLeg(leg: OsrmAnswer['routes'][0]['legs'][0]): CarRoute {
 async function osrm(profile: 'car' | 'foot', points: Point[], signal?: AbortSignal): Promise<CarRoute[]> {
   const at = points.map((p) => `${p.lon.toFixed(6)},${p.lat.toFixed(6)}`).join(';')
   const url = `${OSRM}/routed-${profile}/route/v1/driving/${at}?overview=false&steps=true&geometries=polyline6`
-  const answer = await spaced('osrm', 1100, () => getJson<OsrmAnswer>(url, { signal, timeoutMs: 20000 }))
-  if (answer.code !== 'Ok' || !answer.routes[0]) throw new Error('No road between these places')
-  return answer.routes[0].legs.map(readOsrmLeg)
+  const answer = await spaced('osrm', 1100, () => getJson<OsrmAnswer>(url, { signal, timeoutMs: 20000 })).catch((e) => {
+    throw roadError(e)
+  })
+  if (answer.code !== 'Ok' || !answer.routes[0]) throw new NoRoad()
+  const legs = answer.routes[0].legs
+  // Across an ocean the server starts and ends at some far away road and calls it a route. No real way is
+  // shorter than the straight line.
+  const faked = legs.some((leg, i) => {
+    const [a, b] = [points[i], points[i + 1]]
+    return metersBetween([a.lon, a.lat], [b.lon, b.lat]) - leg.distance > 2000
+  })
+  if (faked) throw new NoRoad()
+  return legs.map(readOsrmLeg)
 }
 
 /** Driving times for a whole chain of stops in one request. No traffic. */
@@ -143,7 +162,7 @@ export interface TomTomAnswer {
 
 export function readTomTom(answer: TomTomAnswer): CarRoute {
   const route = answer.routes[0]
-  if (!route) throw new Error('No road between these places')
+  if (!route) throw new NoRoad()
   const s = route.summary
   const coords = route.legs.flatMap((l) => l.points.map((p): LngLat => [p.longitude, p.latitude]))
   const free = s.noTrafficTravelTimeInSeconds ?? s.travelTimeInSeconds - (s.trafficDelayInSeconds ?? 0)
@@ -192,7 +211,10 @@ export async function driveLive(
   if (leaveAt) q.set('departAt', isoTime(leaveAt))
   const url = `${TOMTOM}/${from.lat.toFixed(6)},${from.lon.toFixed(6)}:${to.lat.toFixed(6)},${to.lon.toFixed(6)}/json?${q}`
   // The free plan allows five requests per second.
-  return readTomTom(await spaced('tomtom', 220, () => getJson<TomTomAnswer>(url, { signal, timeoutMs: 20000 })))
+  const answer = await spaced('tomtom', 220, () => getJson<TomTomAnswer>(url, { signal, timeoutMs: 20000 })).catch((e) => {
+    throw roadError(e)
+  })
+  return readTomTom(answer)
 }
 
 /** Makes one small request to see whether a traffic key works, and says in plain words what is wrong if not. */

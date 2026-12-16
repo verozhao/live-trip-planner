@@ -1,7 +1,7 @@
 import { metersBetween } from '../lib/geo'
 import { HttpError } from '../lib/net'
 import type { Stop } from '../lib/types'
-import { type CarRoute, driveChain, driveLive, walkBetween } from '../services/car'
+import { type CarRoute, driveChain, driveLive, NoRoad, walkBetween } from '../services/car'
 import { findParking } from '../services/parking'
 import { planTransit } from '../services/transit'
 import type { LegData, Load } from './compose'
@@ -22,13 +22,15 @@ const point = (p: { lat: number; lon: number }) => `${p.lat.toFixed(5)},${p.lon.
 export const dataKey = (r: { from: Stop; to: Stop; leaveAt?: number }) =>
   `${point(r.from)}>${point(r.to)}@${r.leaveAt ?? 'now'}`
 
+export const NO_ROAD = 'No road connects these places.'
+
 /** Says what went wrong in words that help. */
 export function explain(e: unknown): string {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return 'You are offline.'
   if (e instanceof DOMException && e.name === 'TimeoutError') return 'The server took too long to answer.'
   if (e instanceof HttpError && e.status === 429) return 'The server is busy. It will be asked again in a moment.'
   if (e instanceof HttpError && e.status >= 500) return 'The server has a problem right now.'
-  if (e instanceof Error && e.message.startsWith('No road')) return 'No road connects these places.'
+  if (e instanceof NoRoad) return NO_ROAD
   return 'Could not reach the server.'
 }
 
@@ -100,7 +102,7 @@ export class LegLoader {
     }
     const due = (l: Load<unknown> | undefined, maxAge: number, retryAfter: number) => {
       if (!l) return true
-      if (l.state === 'loading') return false
+      if (l.state === 'loading' || (l.state === 'failed' && l.why === NO_ROAD)) return false
       return now - l.at > (l.state === 'failed' ? Math.min(maxAge, retryAfter) : maxAge)
     }
 

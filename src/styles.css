@@ -96,6 +96,13 @@ a {
   isolation: isolate;
 }
 
+.map-failed {
+  position: absolute;
+  top: 24px;
+  right: 24px;
+  max-width: 320px;
+}
+
 /* ------------------------------------------------------------------ opening */
 
 .opening {

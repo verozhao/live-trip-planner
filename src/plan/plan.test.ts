@@ -7,7 +7,7 @@ import type { CarRoute } from '../services/car'
 import type { ParkingSpot } from '../services/parking'
 import { readPlan, type PlanAnswer } from '../services/transit'
 import { type LegData, trafficNote, viewLeg } from './compose'
-import { dataKey, LegLoader, type LegRequest } from './loader'
+import { dataKey, LegLoader, type LegRequest, NO_ROAD } from './loader'
 
 const a: Stop = { id: 'a', name: 'Campus', address: '', lat: 40.4433, lon: -79.9436 }
 const b: Stop = { id: 'b', name: 'Museum', address: '', lat: 40.4406, lon: -79.9959 }
@@ -203,6 +203,19 @@ describe('loading', () => {
     await settle()
     expect(count('routed-car')).toBe(3)
     expect([...loader.getSnapshot().values()].every((d) => d.car?.state === 'ready')).toBe(true)
+  })
+
+  it('says when no road exists, and does not keep asking', async () => {
+    answer = (url) => (url.includes('routed-') ? { status: 400, body: { code: 'NoRoute' } } : usual(url))
+    const loader = new LegLoader()
+    loader.want(legs(0).slice(0, 1), '')
+    await settle()
+    expect(loader.getSnapshot().get(dataKey(legs()[0]))!.car).toMatchObject({ state: 'failed', why: NO_ROAD })
+    calls.length = 0
+    await vi.advanceTimersByTimeAsync(5 * MIN)
+    loader.refresh()
+    await settle()
+    expect(count('routed-car')).toBe(0)
   })
 
   it('falls back to times without traffic when the key is refused, and says so', async () => {

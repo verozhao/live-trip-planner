@@ -11,6 +11,7 @@ import type { Look } from './map/style'
 import { travelSeconds, viewLeg } from './plan/compose'
 import { dataKey, LegLoader } from './plan/loader'
 import { nameOfPoint, type Near } from './services/places'
+import { MapGuard } from './ui/MapGuard'
 import { LinkIcon, PlusIcon, SettingsIcon } from './ui/icons'
 import { type Pasted, PasteList } from './ui/PasteList'
 import { PlaceSearch } from './ui/PlaceSearch'
@@ -36,6 +37,8 @@ interface Toast {
   text: string
   action?: string
   run?: () => void
+  /** For undo: only offered while the trip is still exactly this one, so later changes are never lost. */
+  trip?: Trip
 }
 
 /** Same picture as before? Then keep the old object, so the map is not redrawn every few seconds. */
@@ -59,6 +62,8 @@ export function App() {
   const [trafficKey, setTrafficKey] = useStored<string>('traffic-key', '', isText)
   const [openKey, setOpenKey] = useState<string | null>(null)
   const [pasting, setPasting] = useState<Pasted | null>(null)
+  /** Stop that was clicked in the list. A new array each time, so clicking twice moves the map twice. */
+  const [focus, setFocus] = useState<LngLat | null>(null)
   const [settings, setSettings] = useState(false)
   const [toast, setToast] = useState<Toast | null>(null)
   const [now, setNow] = useState(Date.now)
@@ -85,7 +90,7 @@ export function App() {
       setTrip(shared)
       setOpenKey(null)
       if (old.stops.length) {
-        setToast({ text: 'Opened the trip from the link.', action: 'Go back to mine', run: () => setTrip(old) })
+        setToast({ text: 'Opened the trip from the link.', action: 'Go back to mine', run: () => setTrip(old), trip: shared })
       }
     }
     read()
@@ -117,8 +122,14 @@ export function App() {
     return () => clearTimeout(timer)
   }, [toast])
 
+  useEffect(() => {
+    setToast((t) => (t?.trip && t.trip !== trip ? null : t))
+  }, [trip])
+
   // ---- every leg with its four ways
   // The departure someone is reading about stays put while new times come in, until it has left.
+  /** Time zone of each leg, kept while times for a new moment are on their way. */
+  const zones = useRef(new Map<string, string>())
   const reading = useRef<{ id: string; departure?: string } | null>(null)
   const legs = useMemo((): Leg[] => {
     return trip.stops.slice(1).map((to, i) => {
@@ -130,6 +141,8 @@ export function App() {
       const data = found.get(dataKey({ from, to, leaveAt: choice.leaveAt }))
       const held = reading.current?.id === id ? reading.current.departure : undefined
       const view = viewLeg(from, to, data, { ...choice, departure: choice.departure ?? held }, prefer, now)
+      if (view.tz) zones.current.set(id, view.tz)
+      else view.tz = zones.current.get(id)
       if (id === openKey) reading.current = { id, departure: view.ways.transit?.id }
       return { id, from, to, choice, data, view }
     })
@@ -199,15 +212,16 @@ export function App() {
   const remove = (id: string) => {
     const before = trip
     const gone = trip.stops.find((s) => s.id === id)
-    setTrip(removeStop(trip, id))
-    setToast({ text: `Removed ${gone?.name}.`, action: 'Undo', run: () => setTrip(before) })
+    const after = removeStop(trip, id)
+    setTrip(after)
+    setToast({ text: `Removed ${gone?.name}.`, action: 'Undo', run: () => setTrip(before), trip: after })
   }
 
   const startOver = () => {
     const before = trip
     setTrip(EMPTY_TRIP)
     setOpenKey(null)
-    setToast({ text: 'Cleared the trip.', action: 'Undo', run: () => setTrip(before) })
+    setToast({ text: 'Cleared the trip.', action: 'Undo', run: () => setTrip(before), trip: EMPTY_TRIP })
   }
 
   const sortStops = () => {
@@ -218,8 +232,9 @@ export function App() {
       return
     }
     setOpenKey(null)
-    setTrip(reorder(trip, order))
-    setToast({ text: `Sorted to the shortest way from ${trip.stops[0].name}.`, action: 'Undo', run: () => setTrip(before) })
+    const after = reorder(trip, order)
+    setTrip(after)
+    setToast({ text: `Sorted to the shortest way from ${trip.stops[0].name}.`, action: 'Undo', run: () => setTrip(before), trip: after })
   }
 
   const share = async () => {
@@ -266,6 +281,7 @@ export function App() {
 
   return (
     <div className={planning ? 'app app-planning' : 'app app-opening'} data-look={look}>
+      <MapGuard>
       <Suspense>
         <MapView
           look={look}
@@ -275,6 +291,7 @@ export function App() {
           spots={spots}
           spotId={openLeg?.view.spot?.id}
           opening={!planning}
+          focus={focus}
           padding={padding}
           onOpenLeg={(i) => setOpenKey(legs[i]?.id ?? null)}
           onStop={(i) => document.querySelectorAll('[data-stop]')[i]?.scrollIntoView({ block: 'center', behavior: 'smooth' })}
@@ -288,6 +305,7 @@ export function App() {
           }}
         />
       </Suspense>
+      </MapGuard>
 
       {!planning && (
         <main className="opening">
@@ -370,7 +388,10 @@ export function App() {
             onRename={(id, name) => setTrip((t) => renameStop(t, id, name))}
             onRemove={remove}
             onMove={(from, to) => setTrip((t) => moveStop(t, from, to))}
-            onShowStop={() => setOpenKey(null)}
+            onShowStop={(i) => {
+              setOpenKey(null)
+              setFocus([trip.stops[i].lon, trip.stops[i].lat])
+            }}
             onRetry={(l) => loader.current?.retry(dataKey({ ...l, leaveAt: l.choice.leaveAt }))}
             onTraffic={() => setSettings(true)}
           />

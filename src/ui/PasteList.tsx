@@ -23,11 +23,21 @@ interface Props {
 export function PasteList({ value: { text, missing }, near, onChange, onAdd, onClose }: Props) {
   const [progress, setProgress] = useState<string | null>(null)
   const area = useRef<HTMLTextAreaElement>(null)
-  useEffect(() => area.current?.focus(), [])
+  const [offline, setOffline] = useState(false)
+  const search = useRef<AbortController>(null)
+  useEffect(() => {
+    area.current?.focus()
+    // Closing the box stops the search, so nothing is added after Cancel.
+    return () => search.current?.abort()
+  }, [])
 
   const find = async () => {
     const entries = parseList(text)
     if (!entries.length) return
+    const stop = new AbortController()
+    search.current = stop
+    let unanswered = false
+    setOffline(false)
     const added: Place[] = []
     const lost: string[] = []
     let close = near()
@@ -36,11 +46,16 @@ export function PasteList({ value: { text, missing }, near, onChange, onAdd, onC
       try {
         let place: Place | undefined
         if (e.at) {
-          place = e.label ? { name: e.label, address: '', ...e.at } : await nameOfPoint(e.at.lat, e.at.lon)
+          place = e.label ? { name: e.label, address: '', ...e.at } : await nameOfPoint(e.at.lat, e.at.lon, stop.signal)
         } else {
           const lookups = looksLikeAddress(e.query) ? [lookUpAddress, searchPlaces] : [searchPlaces, lookUpAddress]
           for (const look of lookups) {
-            place ??= (await look(e.query, close))[0]
+            try {
+              place = (await look(e.query, close, stop.signal))[0]
+            } catch {
+              if (stop.signal.aborted) return
+              unanswered = true
+            }
             if (place) break
           }
           if (place) place = named(place, e.label)
@@ -50,10 +65,13 @@ export function PasteList({ value: { text, missing }, near, onChange, onAdd, onC
         // Places in one list are usually in one town, so each find helps the next one.
         close = { at: [place.lon, place.lat], zoom: 11 }
       } catch {
+        if (stop.signal.aborted) return
         lost.push(e.label ? `${e.label}: ${e.query}` : e.query)
       }
     }
+    if (stop.signal.aborted) return
     setProgress(null)
+    setOffline(unanswered && lost.length > 0)
     if (lost.length) onChange({ text: lost.join('\n'), missing: lost.length })
     else onClose()
     if (added.length) onAdd(added)
@@ -79,7 +97,9 @@ export function PasteList({ value: { text, missing }, near, onChange, onAdd, onC
       />
       {missing > 0 && (
         <p role="alert">
-          {missing === 1 ? 'This one was not found.' : `These ${missing} were not found.`} Add a city or a street number and try again.
+          {offline
+            ? 'The search did not answer for these. Check your connection and try again.'
+            : `${missing === 1 ? 'This one was not found.' : `These ${missing} were not found.`} Add a city or a street number and try again.`}
         </p>
       )}
       <div className="paste-actions">

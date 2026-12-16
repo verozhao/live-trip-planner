@@ -25,18 +25,18 @@ export const legKey = (from: { id: string }, to: { id: string }) => `${from.id}>
  */
 export function tripToHash(trip: Trip): string {
   const stops = trip.stops.map((s) => [s.name, s.address, round(s.lat), round(s.lon)])
-  const modes = trip.stops.slice(1).map((to, i) => {
-    const mode = trip.choices[legKey(trip.stops[i], to)]?.mode
-    return mode ? MODES.indexOf(mode) : -1
+  const picks = trip.stops.slice(1).map((to, i) => {
+    const { mode, leaveAt, wait, spot } = trip.choices[legKey(trip.stops[i], to)] ?? {}
+    return [mode ? MODES.indexOf(mode) : null, leaveAt ?? null, wait ?? null, spot ?? null]
   })
-  return `#trip=${toBase64Url(JSON.stringify({ s: stops, m: modes }))}`
+  return `#trip=${toBase64Url(JSON.stringify({ s: stops, c: picks }))}`
 }
 
 export function tripFromHash(hash: string): Trip | null {
   const packed = /[#&]trip=([\w-]+)/.exec(hash)?.[1]
   if (!packed) return null
   try {
-    const data = JSON.parse(fromBase64Url(packed)) as { s?: unknown; m?: unknown }
+    const data = JSON.parse(fromBase64Url(packed)) as { s?: unknown; c?: unknown }
     if (!Array.isArray(data.s)) return null
     const stops: Stop[] = []
     for (const row of data.s.slice(0, 60)) {
@@ -53,10 +53,16 @@ export function tripFromHash(hash: string): Trip | null {
       })
     }
     const choices: Record<string, LegChoice> = {}
-    if (Array.isArray(data.m)) {
-      data.m.forEach((m: unknown, i) => {
-        const mode = typeof m === 'number' ? MODES[m] : undefined
-        if (mode && stops[i + 1]) choices[legKey(stops[i], stops[i + 1])] = { mode }
+    if (Array.isArray(data.c)) {
+      data.c.forEach((row: unknown, i) => {
+        if (!Array.isArray(row) || !stops[i + 1]) return
+        const [m, leaveAt, wait, spot] = row as unknown[]
+        const pick: LegChoice = {}
+        if (typeof m === 'number' && MODES[m]) pick.mode = MODES[m]
+        if (typeof leaveAt === 'number' && Number.isFinite(new Date(leaveAt).getTime())) pick.leaveAt = leaveAt
+        if (typeof wait === 'number' && wait >= 0 && wait <= 60) pick.wait = wait
+        if (typeof spot === 'string') pick.spot = spot.slice(0, 40)
+        if (Object.keys(pick).length) choices[legKey(stops[i], stops[i + 1])] = pick
       })
     }
     return stops.length ? { stops, choices } : null

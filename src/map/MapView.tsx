@@ -32,6 +32,8 @@ interface Props {
   spotId?: string
   /** True before the first stop is added: the camera drifts over a city. */
   opening: boolean
+  /** A stop to move to. */
+  focus: LngLat | null
   /** Room taken by the panel, so lines are not hidden behind it. */
   padding: () => PaddingOptions
   onOpenLeg: (index: number) => void
@@ -400,6 +402,19 @@ export function MapView(props: Props) {
       duration: calm() ? 0 : 1100,
     })
   }, [ready, places, props.open, known, props.opening])
+
+  // After the effect above, so that a clicked stop wins over the view of the whole trip.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !ready || !props.focus) return
+    const { top = 0, right = 0, bottom = 0, left = 0 } = now.current.padding()
+    map.easeTo({
+      center: props.focus,
+      zoom: Math.max(map.getZoom(), 15),
+      offset: [(left - right) / 2, (top - bottom) / 2],
+      duration: calm() ? 0 : 900,
+    })
+  }, [props.focus])
 
   return (
     <div className="map" data-look={props.look}>

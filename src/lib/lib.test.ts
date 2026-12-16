@@ -175,14 +175,14 @@ describe('share link', () => {
       { id: 'a', name: 'Café “Nuit” 夜', address: 'Pittsburgh', lat: 40.4433, lon: -79.9436 },
       { id: 'b', name: 'Museum', address: '', lat: 40.4406, lon: -79.9959 },
     ],
-    choices: { 'a>b': { mode: 'ride' } },
+    choices: { 'a>b': { mode: 'ride', leaveAt: 1797514200000, wait: 8, spot: 'W123' } },
   }
 
   it('survives a round trip', () => {
     const back = tripFromHash(tripToHash(trip))!
     const plain = (t: Trip) => t.stops.map((s) => [s.name, s.address, s.lat, s.lon])
     expect(plain(back)).toEqual(plain(trip))
-    expect(Object.values(back.choices)).toEqual([{ mode: 'ride' }])
+    expect(Object.values(back.choices)).toEqual([{ mode: 'ride', leaveAt: 1797514200000, wait: 8, spot: 'W123' }])
   })
 
   it('ignores broken links', () => {
