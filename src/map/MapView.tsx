@@ -9,6 +9,7 @@ import {
   setWorkerUrl,
 } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
+import './map.css'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import { useEffect, useRef, useState } from 'react'
 import { boxOf } from '../lib/geo'
@@ -206,9 +207,12 @@ export function MapView(props: Props) {
     map.on('moveend', () => now.current.onMoved(map.getCenter().toArray() as LngLat))
 
     // Right click on a computer, long press on a phone: use that point as a stop.
-    map.on('contextmenu', (e) => now.current.onPoint(e.lngLat.toArray() as LngLat))
     let press: ReturnType<typeof setTimeout> | undefined
     const cancel = () => clearTimeout(press)
+    map.on('contextmenu', (e) => {
+      cancel()
+      now.current.onPoint(e.lngLat.toArray() as LngLat)
+    })
     map.on('touchstart', (e) => {
       cancel()
       if (e.points.length === 1) press = setTimeout(() => now.current.onPoint(e.lngLat.toArray() as LngLat), 600)

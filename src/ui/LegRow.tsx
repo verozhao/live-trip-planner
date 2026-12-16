@@ -32,7 +32,7 @@ const why = (l?: Load<unknown>) => (l?.state === 'failed' ? l.why : null)
 /** What to say in place of a line when there is none. */
 function missing(mode: Mode, d: LegData | undefined): string {
   if (mode === 'transit') {
-    if (d?.transit?.value) return 'No departures found for this time'
+    if (d?.transit?.state === 'ready') return 'No departures found for this time'
     return why(d?.transit) ?? 'Looking up departures'
   }
   if (mode === 'walk') {
@@ -95,13 +95,13 @@ export function ClosedLeg({ from, to, view, data, onOpen }: Pick<Props, 'from' |
 function LeaveAt({ view, choice, onChoose }: Pick<Props, 'view' | 'choice' | 'onChoose'>) {
   const [editing, setEditing] = useState(false)
   const id = useId()
-  const day = (ms: number) => new Date(ms).toLocaleDateString(undefined, { weekday: 'long', timeZone: view.tz })
   if (!editing) {
-    const today = day(view.start) === day(Date.now())
+    const today = wallTime(view.start, view.tz).slice(0, 10) === wallTime(Date.now(), view.tz).slice(0, 10)
+    const day = new Date(view.start).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: view.tz })
     return (
       <p className="leave">
         {choice.leaveAt
-          ? `For ${today ? '' : `${day(view.start)}, `}${clock(view.start, view.tz)}`
+          ? `For ${today ? '' : `${day}, `}${clock(view.start, view.tz)}`
           : `For right now, ${clock(view.start, view.tz)}`}
         <button type="button" className="text-button" onClick={() => setEditing(true)}>
           Change time

@@ -160,6 +160,23 @@ describe('loading', () => {
     expect(d.spots!.value!.length).toBeGreaterThan(2)
   })
 
+  it('does not send all transit requests at once', async () => {
+    const sent: number[] = []
+    answer = (url) => {
+      if (url.includes('transitous')) sent.push(Date.now())
+      return usual(url)
+    }
+    const stops = [a, b, c, { ...a, lat: 40.45 }, { ...b, lat: 40.45 }, { ...c, lat: 40.46 }]
+    const loader = new LegLoader()
+    loader.want(
+      stops.slice(1).map((to, i) => ({ from: stops[i], to, open: false })),
+      '',
+    )
+    await settle()
+    expect(sent).toHaveLength(5)
+    expect(Math.min(...sent.slice(1).map((t, i) => t - sent[i]))).toBeGreaterThanOrEqual(400)
+  })
+
   it('refreshes only the open leg every minute', async () => {
     const loader = new LegLoader()
     loader.want(legs(0), '')
@@ -189,6 +206,35 @@ describe('loading', () => {
     await settle()
     expect(loader.trafficIssue).toMatch(/did not accept/)
     expect(loader.getSnapshot().get(dataKey(legs()[0]))!.car).toMatchObject({ state: 'ready', value: { live: false } })
+  })
+
+  it('tries live traffic again some time after the allowance ran out', async () => {
+    let full = true
+    const live = { routes: [{ summary: { lengthInMeters: 1, travelTimeInSeconds: 900 }, legs: [{ points: [] }] }] }
+    answer = (url) => (url.includes('tomtom') ? (full ? { status: 429, body: {} } : { body: live }) : usual(url))
+    const loader = new LegLoader()
+    loader.want(legs(0), 'key')
+    await settle()
+    expect(loader.trafficIssue).toMatch(/used up/)
+    full = false
+    await vi.advanceTimersByTimeAsync(11 * MIN)
+    loader.refresh()
+    await settle()
+    expect(loader.trafficIssue).toBeNull()
+    expect(loader.getSnapshot().get(dataKey(legs()[0]))!.car).toMatchObject({ state: 'ready', value: { live: true } })
+  })
+
+  it('asks again at once for what failed, and only for that', async () => {
+    answer = (url) => (url.includes('transitous') ? { status: 502, body: {} } : usual(url))
+    const loader = new LegLoader()
+    loader.want(legs(0), '')
+    await settle()
+    answer = usual
+    calls.length = 0
+    loader.retry()
+    await settle()
+    expect(count('transitous')).toBe(2)
+    expect(count('postpass') + count('routed-car')).toBe(0)
   })
 
   it('keeps showing the last times when the server stops answering', async () => {

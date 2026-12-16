@@ -43,6 +43,19 @@ export function whereAmI(): Promise<{ lat: number; lon: number }> {
   })
 }
 
+/**
+ * The quick search knows places, not every house number. When the number someone typed is missing from what it
+ * found, the exact address lookup goes first.
+ */
+function optionsFor(query: string, found: Place[]): Option[] {
+  const places = found.map((place): Option => ({ kind: 'place', place }))
+  const number = looksLikeAddress(query) ? /^\d+/.exec(query)?.[0] : undefined
+  if (!number) return places
+  const known = found.some((p) => `${p.name} ${p.address}`.split(/[\s,]+/).includes(number))
+  const exact: Option = { kind: 'exact', query }
+  return known ? [...places, exact] : [exact, ...places]
+}
+
 export function PlaceSearch({ placeholder, label, autoFocus, near, onPick, onList }: Props) {
   const [text, setText] = useState('')
   const [found, setFound] = useState<Place[]>([])
@@ -52,6 +65,7 @@ export function PlaceSearch({ placeholder, label, autoFocus, near, onPick, onLis
   const [active, setActive] = useState(-1)
   const [focused, setFocused] = useState(false)
   const field = useRef<HTMLInputElement>(null)
+  const eager = useRef(false)
   const id = useId()
   const entry = parseEntry(text)
   const query = entry?.query ?? ''
@@ -63,6 +77,7 @@ export function PlaceSearch({ placeholder, label, autoFocus, near, onPick, onLis
   useEffect(() => {
     setActive(-1)
     setMessage('')
+    eager.current = false
     if (query.length < 2 || entry?.at) {
       setFound([])
       setBusy(false)
@@ -74,6 +89,10 @@ export function PlaceSearch({ placeholder, label, autoFocus, near, onPick, onLis
       try {
         const places = await searchPlaces(query, near(), stop.signal)
         setFound(places)
+        if (eager.current) {
+          eager.current = false
+          void pick(optionsFor(query, places)[0] ?? { kind: 'exact', query })
+        }
         setMessage(places.length || looksLikeAddress(query) ? '' : 'Nothing by that name. Add a city, or try the street address.')
       } catch {
         if (stop.signal.aborted) return
@@ -89,21 +108,11 @@ export function PlaceSearch({ placeholder, label, autoFocus, near, onPick, onLis
     // `near` is read when the search starts, so it does not need to restart one.
   }, [query])
 
-  // The quick search knows places, not every house number. When the number is missing from what it found,
-  // the exact lookup goes first.
-  const number = looksLikeAddress(query) ? /^\d+/.exec(query)?.[0] : undefined
-  const numberFound = number !== undefined && found.some((p) => `${p.name} ${p.address}`.split(/[\s,]+/).includes(number))
-  const places = found.map((place): Option => ({ kind: 'place', place }))
-  const exact: Option = { kind: 'exact', query }
   const options: Option[] = !text.trim()
     ? [{ kind: 'here' }]
-    : number
-      ? numberFound
-        ? [...places, exact]
-        : [exact, ...places]
-      : query.length > 3 && !busy && !found.length
-        ? [exact]
-        : places
+    : !busy && !found.length && query.length > 3
+      ? [{ kind: 'exact', query }]
+      : optionsFor(query, found)
 
   const finish = (place: Place) => {
     onPick(named(place, entry?.label))
@@ -142,9 +151,10 @@ export function PlaceSearch({ placeholder, label, autoFocus, near, onPick, onLis
       setBusy(false)
       return
     }
-    const choice = options[Math.max(active, 0)]
-    // While results are still on their way, Enter would pick an old one.
-    if (choice && (!busy || active >= 0 || choice.kind === 'exact')) await pick(choice)
+    if (active >= 0 && options[active]) return pick(options[active])
+    // Enter came faster than the results: take the best one as soon as they are here.
+    if (busy) eager.current = true
+    else if (text.trim() && options[0]) await pick(options[0])
   }
 
   const onKey = (e: KeyboardEvent) => {

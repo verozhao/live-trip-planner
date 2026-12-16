@@ -100,13 +100,14 @@ export function App() {
       setNow(Date.now())
       loader.current?.refresh()
     }
+    const online = () => loader.current?.retry()
     const timer = setInterval(tick, 10000)
     document.addEventListener('visibilitychange', tick)
-    addEventListener('online', tick)
+    addEventListener('online', online)
     return () => {
       clearInterval(timer)
       document.removeEventListener('visibilitychange', tick)
-      removeEventListener('online', tick)
+      removeEventListener('online', online)
     }
   }, [])
 

@@ -44,6 +44,8 @@ export class LegLoader {
   private key = ''
   /** Why live traffic is off even though there is a key. */
   trafficIssue: string | null = null
+  /** When to try live traffic again after the allowance was used up. */
+  private trafficPause = Infinity
 
   subscribe = (fn: () => void) => {
     this.listeners.add(fn)
@@ -66,6 +68,7 @@ export class LegLoader {
     if (trafficKey !== this.key) {
       this.key = trafficKey
       this.trafficIssue = null
+      this.trafficPause = Infinity
       // Times without traffic and times with traffic must not be mixed up.
       for (const [id, d] of this.legs) this.legs.set(id, { ...d, car: undefined, toSpot: undefined })
       this.publish()
@@ -74,14 +77,14 @@ export class LegLoader {
     this.refresh()
   }
 
-  /** Asks again for everything in the open leg, or in all legs. */
+  /** Asks again right away for everything that failed, in one leg or in all of them. */
   retry(id?: string) {
     for (const r of this.wanted) {
       const k = dataKey(r)
       if (id && k !== id) continue
       const d = this.legs.get(k)
       if (!d) continue
-      const old = <T>(l?: Load<T>): Load<T> | undefined => (l && l.state !== 'loading' ? { ...l, at: 0 } : l)
+      const old = <T>(l?: Load<T>): Load<T> | undefined => (l?.state === 'failed' ? { ...l, at: 0 } : l)
       this.legs.set(k, { ...d, transit: old(d.transit), car: old(d.car), spots: old(d.spots), foot: old(d.foot) })
     }
     this.refresh()
@@ -91,6 +94,10 @@ export class LegLoader {
   refresh = () => {
     if (typeof document !== 'undefined' && document.hidden) return
     const now = Date.now()
+    if (now > this.trafficPause) {
+      this.trafficPause = Infinity
+      this.trafficIssue = null
+    }
     const due = (l: Load<unknown> | undefined, maxAge: number, retryAfter: number) => {
       if (!l) return true
       if (l.state === 'loading') return false
@@ -102,7 +109,7 @@ export class LegLoader {
     for (const r of [...this.wanted].sort((a, b) => Number(b.open) - Number(a.open))) {
       const id = dataKey(r)
       const d = this.legs.get(id) ?? {}
-      const retryAfter = r.open ? 30 * SECOND : 3 * MINUTE
+      const retryAfter = r.open ? 30 * SECOND : 90 * SECOND
       const isNow = r.leaveAt === undefined
 
       if (due(d.transit, r.open && isNow ? MINUTE : 10 * MINUTE, retryAfter)) this.loadTransit(id, r)
@@ -160,6 +167,7 @@ export class LegLoader {
       } catch (e) {
         if (!(e instanceof HttpError) || ![401, 403, 429].includes(e.status)) throw e
         if (key === this.key) {
+          if (e.status === 429) this.trafficPause = Date.now() + 10 * MINUTE
           this.trafficIssue =
             e.status === 429
               ? 'The free traffic allowance is used up for now, so driving times are without traffic.'

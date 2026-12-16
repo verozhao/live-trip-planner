@@ -1,6 +1,6 @@
 import { distance, duration, isoTime, tidyName } from '../lib/format'
 import { decodeLine } from '../lib/geo'
-import { getJson } from '../lib/net'
+import { getJson, spaced } from '../lib/net'
 import type { LngLat, PathPart, Step, TrackPart, Way } from '../lib/types'
 
 /**
@@ -270,5 +270,7 @@ export async function planTransit(
     language: 'en',
   })
   if (leaveAt) q.set('time', isoTime(leaveAt))
-  return readPlan(await getJson<PlanAnswer>(`${PLAN_URL}?${q}`, { signal, timeoutMs: 25000 }), to.name)
+  // It answers about three requests at once and refuses the rest, so a trip with many stops has to queue.
+  const answer = await spaced('transitous', 450, () => getJson<PlanAnswer>(`${PLAN_URL}?${q}`, { signal, timeoutMs: 25000 }))
+  return readPlan(answer, to.name)
 }

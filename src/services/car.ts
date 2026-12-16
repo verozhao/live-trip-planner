@@ -191,7 +191,8 @@ export async function driveLive(
   })
   if (leaveAt) q.set('departAt', isoTime(leaveAt))
   const url = `${TOMTOM}/${from.lat.toFixed(6)},${from.lon.toFixed(6)}:${to.lat.toFixed(6)},${to.lon.toFixed(6)}/json?${q}`
-  return readTomTom(await getJson<TomTomAnswer>(url, { signal, timeoutMs: 20000 }))
+  // The free plan allows five requests per second.
+  return readTomTom(await spaced('tomtom', 220, () => getJson<TomTomAnswer>(url, { signal, timeoutMs: 20000 })))
 }
 
 /** Makes one small request to see whether a traffic key works, and says in plain words what is wrong if not. */

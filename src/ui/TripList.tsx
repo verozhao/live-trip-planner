@@ -38,8 +38,15 @@ export function TripList(props: Props) {
   const [held, setHeld] = useState<{ from: number; to: number } | null>(null)
 
   // Bring the opened part into view, so a click on the map also moves the list.
+  const lastOpen = useRef<string | null>(null)
   useEffect(() => {
-    if (!openKey) return
+    if (!openKey) {
+      // Keyboard users continue from the part they just closed.
+      const closed = lastOpen.current && list.current?.querySelector<HTMLElement>(`[data-leg="${CSS.escape(lastOpen.current)}"] .leg-closed`)
+      if (closed && document.activeElement === document.body) closed.focus({ preventScroll: true })
+      return
+    }
+    lastOpen.current = openKey
     // Scroll to the stop where this part begins, so it is clear where you are leaving from.
     const row = list.current?.querySelector(`[data-leg="${CSS.escape(openKey)}"]`)?.previousElementSibling
     const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -52,7 +59,13 @@ export function TripList(props: Props) {
     const grip = e.currentTarget
     grip.setPointerCapture(e.pointerId)
     let to = index
+    let moved = false
     const move = (ev: globalThis.PointerEvent) => {
+      if (!moved) {
+        if (Math.abs(ev.clientY - e.clientY) < 5) return
+        moved = true
+        onOpen(null)
+      }
       const rows = [...(list.current?.querySelectorAll<HTMLElement>('[data-stop]') ?? [])]
       const found = rows.findIndex((r) => ev.clientY < r.getBoundingClientRect().bottom)
       to = found < 0 ? rows.length - 1 : found
@@ -72,8 +85,6 @@ export function TripList(props: Props) {
     grip.addEventListener('pointermove', move)
     grip.addEventListener('pointerup', end)
     grip.addEventListener('pointercancel', cancel)
-    onOpen(null)
-    setHeld({ from: index, to: index })
   }
 
   // While a stop is held, the list shows the order it would have.
