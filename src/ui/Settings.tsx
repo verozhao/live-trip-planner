@@ -11,18 +11,13 @@ interface Props {
   onClose: () => void
 }
 
-/** The page of the project on GitHub, worked out from the address so no account name is written in the code. */
-function projectPage(): string | null {
-  const owner = /^([\w-]+)\.github\.io$/.exec(location.hostname)?.[1]
-  const repo = location.pathname.split('/')[1]
-  return owner && repo ? `https://github.com/${owner}/${repo}` : (import.meta.env.VITE_PROJECT_URL ?? null)
-}
+/** Filled in when the site is published, so the address of the project is not written in the code. */
+const projectPage: string | undefined = import.meta.env.VITE_PROJECT_URL
 
 export function Settings({ look, trafficKey, onLook, onTrafficKey, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [draft, setDraft] = useState(trafficKey)
   const [state, setState] = useState<{ busy?: boolean; good?: boolean; text?: string }>({})
-  const page = projectPage()
 
   useEffect(() => dialog.current?.showModal(), [])
 
@@ -148,10 +143,10 @@ export function Settings({ look, trafficKey, onLook, onTrafficKey, onClose }: Pr
             </a>
             .
           </li>
-          {page && (
+          {projectPage && (
             <li>
               Code and contact:{' '}
-              <a href={page} target="_blank" rel="noopener">
+              <a href={projectPage} target="_blank" rel="noopener">
                 this project on GitHub
               </a>
             </li>

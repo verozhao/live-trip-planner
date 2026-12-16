@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { duration } from './lib/format'
 import { metersBetween } from './lib/geo'
 import { legKey, tripFromHash, tripToHash } from './lib/link'
@@ -7,7 +7,6 @@ import { addStops, chooseFor, EMPTY_TRIP, isText, isTrip, moveStop, removeStop, 
 import type { LegChoice, LngLat, Place, Prefer, Trip } from './lib/types'
 import { MODES } from './lib/types'
 import type { LegDrawing } from './map/lines'
-import { MapView } from './map/MapView'
 import type { Look } from './map/style'
 import { travelSeconds, viewLeg } from './plan/compose'
 import { dataKey, LegLoader } from './plan/loader'
@@ -17,6 +16,9 @@ import { type Pasted, PasteList } from './ui/PasteList'
 import { PlaceSearch } from './ui/PlaceSearch'
 import { Settings } from './ui/Settings'
 import { type Leg, TripList } from './ui/TripList'
+
+// The map is most of the download. Loading it on its own lets the words and the search field show first.
+const MapView = lazy(() => import('./map/MapView').then((m) => ({ default: m.MapView })))
 
 const isPrefer = (v: unknown): v is Prefer => v === 'fastest' || MODES.includes(v as never)
 const isLook = (v: unknown): v is Look => v === 'night' || v === 'day'
@@ -250,7 +252,11 @@ export function App() {
   const padding = useCallback(() => {
     const r = panel.current?.getBoundingClientRect()
     if (!r) return { top: 60, right: 60, bottom: 60, left: 60 }
-    if (isPhone()) return { top: 56, right: 64, bottom: innerHeight - r.top + 40, left: 40 }
+    if (isPhone()) {
+      // The sheet is pulled up while typing and comes down again, so plan for the half height.
+      const edge = Math.max(r.top, innerHeight * 0.43)
+      return { top: 56, right: 64, bottom: innerHeight - edge + 40, left: 40 }
+    }
     return { top: 80, right: 240, bottom: 80, left: r.right + 70 }
   }, [])
 
@@ -259,26 +265,28 @@ export function App() {
 
   return (
     <div className={planning ? 'app app-planning' : 'app app-opening'} data-look={look}>
-      <MapView
-        look={look}
-        stops={trip.stops}
-        legs={drawings}
-        open={openIndex >= 0 ? openIndex : null}
-        spots={spots}
-        spotId={openLeg?.view.spot?.id}
-        opening={!planning}
-        padding={padding}
-        onOpenLeg={(i) => setOpenKey(legs[i]?.id ?? null)}
-        onStop={(i) => document.querySelectorAll('[data-stop]')[i]?.scrollIntoView({ block: 'center', behavior: 'smooth' })}
-        onSpot={(spot) => openLeg && setTrip((t) => chooseFor(t, openLeg.id, { spot }))}
-        onPoint={(at) => void offerPoint(at)}
-        onLocated={(at) => {
-          here.current = at
-        }}
-        onMoved={(at) => {
-          mapCenter.current = at
-        }}
-      />
+      <Suspense>
+        <MapView
+          look={look}
+          stops={trip.stops}
+          legs={drawings}
+          open={openIndex >= 0 ? openIndex : null}
+          spots={spots}
+          spotId={openLeg?.view.spot?.id}
+          opening={!planning}
+          padding={padding}
+          onOpenLeg={(i) => setOpenKey(legs[i]?.id ?? null)}
+          onStop={(i) => document.querySelectorAll('[data-stop]')[i]?.scrollIntoView({ block: 'center', behavior: 'smooth' })}
+          onSpot={(spot) => openLeg && setTrip((t) => chooseFor(t, openLeg.id, { spot }))}
+          onPoint={(at) => void offerPoint(at)}
+          onLocated={(at) => {
+            here.current = at
+          }}
+          onMoved={(at) => {
+            mapCenter.current = at
+          }}
+        />
+      </Suspense>
 
       {!planning && (
         <main className="opening">
@@ -344,7 +352,7 @@ export function App() {
 
           {legs.length > 0 && !trafficKey && (
             <p className="empty-roads">
-              Car times are for empty roads, so they are never picked as the fastest.{' '}
+              Car times are for empty roads, so other ways come first.{' '}
               <button type="button" className="text-button" onClick={() => setSettings(true)}>
                 Turn on live traffic
               </button>

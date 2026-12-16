@@ -1300,7 +1300,12 @@ a {
   cursor: pointer;
 }
 
-.search-row-on {
+.search-row:hover {
+  background: rgb(14 70 54 / 0.07);
+}
+
+.search-row-on,
+.search-row-on:hover {
   background: rgb(14 70 54 / 0.13);
 }
 

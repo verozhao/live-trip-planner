@@ -48,6 +48,7 @@ export function PlaceSearch({ placeholder, label, autoFocus, near, onPick, onLis
   const [found, setFound] = useState<Place[]>([])
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
+  /** Row picked with the arrow keys. The mouse only highlights, so a resting pointer never changes what Enter does. */
   const [active, setActive] = useState(-1)
   const [focused, setFocused] = useState(false)
   const field = useRef<HTMLInputElement>(null)
@@ -88,12 +89,21 @@ export function PlaceSearch({ placeholder, label, autoFocus, near, onPick, onLis
     // `near` is read when the search starts, so it does not need to restart one.
   }, [query])
 
+  // The quick search knows places, not every house number. When the number is missing from what it found,
+  // the exact lookup goes first.
+  const number = looksLikeAddress(query) ? /^\d+/.exec(query)?.[0] : undefined
+  const numberFound = number !== undefined && found.some((p) => `${p.name} ${p.address}`.split(/[\s,]+/).includes(number))
+  const places = found.map((place): Option => ({ kind: 'place', place }))
+  const exact: Option = { kind: 'exact', query }
   const options: Option[] = !text.trim()
     ? [{ kind: 'here' }]
-    : [
-        ...found.map((place): Option => ({ kind: 'place', place })),
-        ...(query.length > 3 && (looksLikeAddress(query) || (!busy && !found.length)) ? [{ kind: 'exact', query } as Option] : []),
-      ]
+    : number
+      ? numberFound
+        ? [...places, exact]
+        : [exact, ...places]
+      : query.length > 3 && !busy && !found.length
+        ? [exact]
+        : places
 
   const finish = (place: Place) => {
     onPick(named(place, entry?.label))
@@ -132,15 +142,9 @@ export function PlaceSearch({ placeholder, label, autoFocus, near, onPick, onLis
       setBusy(false)
       return
     }
-    if (active >= 0 && options[active]) return pick(options[active])
-    const number = /^\d+/.exec(query)?.[0]
-    const top = found[0]
-    // A street number that the quick search missed needs the exact lookup.
-    if (number && looksLikeAddress(query) && !(top && `${top.name} ${top.address}`.includes(number))) {
-      return pick({ kind: 'exact', query })
-    }
-    if (top) return finish(top)
-    if (query.length > 2 && !busy) return pick({ kind: 'exact', query })
+    const choice = options[Math.max(active, 0)]
+    // While results are still on their way, Enter would pick an old one.
+    if (choice && (!busy || active >= 0 || choice.kind === 'exact')) await pick(choice)
   }
 
   const onKey = (e: KeyboardEvent) => {
@@ -200,7 +204,6 @@ export function PlaceSearch({ placeholder, label, autoFocus, near, onPick, onLis
               aria-selected={i === active}
               className={i === active ? 'search-row search-row-on' : 'search-row'}
               onPointerDown={(e) => e.preventDefault()}
-              onPointerEnter={() => setActive(i)}
               onClick={() => void pick(o)}
             >
               {o.kind === 'place' && (

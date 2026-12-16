@@ -1,3 +1,25 @@
 # live-trip-planner
 
 A web map that plans a trip with several stops and shows how long each part takes right now by transit, on foot, by Uber or Lyft, and by car with a place to park.
+
+Updated 2026-12-16: first version. Add places by name, street address, Google Maps link or a pasted list. The stops are joined by dim lines. Click a line and it lights up, follows the real streets, and opens every way to go on one clock.
+
+How to run it
+
+```bash
+npm install
+npm run dev      # opens on http://localhost:5173
+npm test         # checks the logic against saved real answers
+npm run build    # writes the finished site to dist/
+```
+
+What is live and what is not
+
+- Transit: live where the local agency shares it, otherwise the timetable. The page says which one it is.
+- Driving: live traffic needs a free TomTom key (no bank card, 20,000 routes a month). Paste it under Settings, it stays in your browser. Without a key the times are for empty roads.
+- Uber and Lyft: they do not share live waits with other apps. The page opens either app with both ends filled in, and you set the wait you see there.
+- Parking: places, type and whether you pay come from OpenStreetMap. Free spaces and prices are not known, so there is a link to SpotHero.
+
+Publishing: every change on `main` is put online by GitHub Pages through `.github/workflows/publish.yml`.
+
+Data: [Transitous](https://transitous.org/sources/) (transit and walking, for open source and non-commercial use), [FOSSGIS OSRM](https://routing.openstreetmap.de/about.html), [OpenStreetMap](https://www.openstreetmap.org/copyright), [OpenFreeMap](https://openfreemap.org), Photon, Nominatim, Postpass and TomTom.
