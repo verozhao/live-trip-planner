@@ -66,6 +66,12 @@ describe('comparing the ways for one leg', () => {
     expect(v.fastest).toBe('drive')
   })
 
+  it('does not call an empty road the fastest way', () => {
+    const noTraffic = { ...data, car: ready(car()) }
+    expect(viewLeg(a, b, noTraffic, {}, 'fastest', start).fastest).toBe('transit')
+    expect(viewLeg(a, b, { car: ready(car()) }, {}, 'fastest', start).fastest).toBe('drive')
+  })
+
   it('uses the wait and the parking place that were picked', () => {
     const v = viewLeg(a, b, data, { wait: 0, spot: 'two' }, 'fastest', start)
     expect(v.ways.ride!.arriveAt).toBe(start + 600 * 1000)
@@ -97,7 +103,7 @@ describe('comparing the ways for one leg', () => {
 
   it('suggests fewer changes when the gain is small', () => {
     const base = transit.ways[0]
-    const quick = { ...base, id: 'quick', changes: 2, arriveAt: base.arriveAt - 4 * MIN }
+    const quick = { ...base, id: 'quick', changes: 2, arriveAt: base.arriveAt - 9 * MIN }
     const v = viewLeg(a, b, { transit: ready({ ...transit, ways: [quick, base] }) }, {}, 'transit', start)
     expect(v.ways.transit!.id).toBe(base.id)
   })

@@ -4,18 +4,24 @@ import type { Place } from '../lib/types'
 import { lookUpAddress, nameOfPoint, type Near, searchPlaces } from '../services/places'
 import { named } from './PlaceSearch'
 
+export interface Pasted {
+  text: string
+  /** How many of these lines were looked up and not found. */
+  missing: number
+}
+
 interface Props {
-  initial: string
+  /** Kept by the page, because this box moves into the sign as soon as the first place is found. */
+  value: Pasted
   near: () => Near | null
+  onChange: (value: Pasted) => void
   onAdd: (places: Place[]) => void
   onClose: () => void
 }
 
 /** Finds every line of a pasted list. Lines that cannot be found stay in the box, so they can be fixed. */
-export function PasteList({ initial, near, onAdd, onClose }: Props) {
-  const [text, setText] = useState(initial)
+export function PasteList({ value: { text, missing }, near, onChange, onAdd, onClose }: Props) {
   const [progress, setProgress] = useState<string | null>(null)
-  const [missing, setMissing] = useState(0)
   const area = useRef<HTMLTextAreaElement>(null)
   useEffect(() => area.current?.focus(), [])
 
@@ -48,10 +54,9 @@ export function PasteList({ initial, near, onAdd, onClose }: Props) {
       }
     }
     setProgress(null)
-    setMissing(lost.length)
-    setText(lost.join('\n'))
+    if (lost.length) onChange({ text: lost.join('\n'), missing: lost.length })
+    else onClose()
     if (added.length) onAdd(added)
-    if (!lost.length) onClose()
   }
 
   return (
@@ -70,10 +75,7 @@ export function PasteList({ initial, near, onAdd, onClose }: Props) {
         value={text}
         disabled={progress !== null}
         placeholder={'Phipps Conservatory\nLunch: La Prima Espresso\nHotel: 107 6th St, Pittsburgh'}
-        onChange={(e) => {
-          setText(e.target.value)
-          setMissing(0)
-        }}
+        onChange={(e) => onChange({ text: e.target.value, missing: 0 })}
       />
       {missing > 0 && (
         <p role="alert">

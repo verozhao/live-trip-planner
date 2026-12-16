@@ -15,7 +15,8 @@ import { boxOf } from '../lib/geo'
 import type { LngLat, Stop } from '../lib/types'
 import type { ParkingSpot } from '../services/parking'
 import { startingCity } from './cities'
-import { dimLines, labelSpot, type LegDrawing, litLine, wholeLine } from './lines'
+import { placeLabels } from './declutter'
+import { dimLines, labelSpots, type LegDrawing, litLine, wholeLine } from './lines'
 import { FIRST_LABEL, type Look, mapStyle, streetLight } from './style'
 
 setWorkerUrl(workerUrl)
@@ -283,47 +284,63 @@ export function MapView(props: Props) {
     }
   }, [ready, litLeg, litKind])
 
-  // ---- stops
+  // ---- names of stops and time signs, moved apart whenever the map comes to rest
+  const pins = useRef<{ marker: Marker; name: HTMLElement }[]>([])
+  const plates = useRef<{ marker: Marker; spots: LngLat[]; keep: boolean }[]>([])
+  const tidy = useRef(() => {
+    const map = mapRef.current
+    if (!map) return
+    const { clientWidth: width, clientHeight: height } = map.getContainer()
+    const placed = placeLabels(
+      { width, height },
+      pins.current.map(({ marker, name }) => ({ ...map.project(marker.getLngLat()), w: name.offsetWidth, h: name.offsetHeight })),
+      plates.current.map(({ marker, spots, keep }) => {
+        const node = marker.getElement()
+        return { w: node.offsetWidth, h: node.offsetHeight, keep, spots: spots.map((s) => map.project(s)) }
+      }),
+    )
+    pins.current.forEach(({ marker }, i) => {
+      for (const side of ['left', 'below', 'above']) marker.getElement().classList.toggle(`pin-${side}`, placed.sides[i] === side)
+    })
+    plates.current.forEach(({ marker, spots }, i) => {
+      const spot = placed.spots[i]
+      marker.getElement().classList.toggle('plate-away', spot === null)
+      if (spot !== null) marker.setLngLat(spots[spot])
+    })
+  })
+
   useEffect(() => {
     const map = mapRef.current
     if (!map) return
-    const marks = props.stops.map((s, i) => {
+    pins.current = props.stops.map((s, i) => {
       const pin = el('button', 'pin') as HTMLButtonElement
       pin.type = 'button'
-      pin.append(el('span', 'pin-name', s.name))
+      const name = el('span', 'pin-name', s.name)
+      pin.append(name)
       pin.addEventListener('click', (e) => {
         e.stopPropagation()
         now.current.onStop(i)
       })
-      return new Marker({ element: pin }).setLngLat([s.lon, s.lat]).addTo(map)
+      return { name, marker: new Marker({ element: pin }).setLngLat([s.lon, s.lat]).addTo(map) }
     })
-    // Names stand to the right of their ring, unless they would run off the map there.
-    const settle = () => {
-      const width = map.getContainer().clientWidth
-      const left = now.current.padding().left ?? 0
-      for (const m of marks) {
-        const pin = m.getElement()
-        const room = (pin.firstElementChild as HTMLElement).offsetWidth + 34
-        const x = map.project(m.getLngLat()).x
-        pin.classList.toggle('pin-left', x + room > width && x - room > Math.min(left, width - x) - 34)
-      }
-    }
+    const settle = tidy.current
     settle()
     map.on('moveend', settle)
     return () => {
       map.off('moveend', settle)
-      marks.forEach((m) => m.remove())
+      pins.current.forEach((p) => p.marker.remove())
+      pins.current = []
     }
   }, [props.stops, ready])
 
-  // ---- time plates on the lines
   useEffect(() => {
     const map = mapRef.current
     if (!map) return
-    const marks = props.legs
+    plates.current = props.legs
       .filter((l) => l.label)
       .map((l) => {
-        const plate = el('button', l.index === props.open ? 'plate plate-lit' : 'plate', l.label) as HTMLButtonElement
+        const open = l.index === props.open
+        const plate = el('button', open ? 'plate plate-lit' : 'plate', l.label) as HTMLButtonElement
         plate.type = 'button'
         const [a, b] = [props.stops[l.index], props.stops[l.index + 1]]
         plate.setAttribute('aria-label', `${l.label} from ${a?.name} to ${b?.name}. Show the ways to go.`)
@@ -331,9 +348,14 @@ export function MapView(props: Props) {
           e.stopPropagation()
           now.current.onOpenLeg(l.index)
         })
-        return new Marker({ element: plate }).setLngLat(labelSpot(l)).addTo(map)
+        const spots = labelSpots(l)
+        return { spots, keep: open, marker: new Marker({ element: plate }).setLngLat(spots[0]).addTo(map) }
       })
-    return () => marks.forEach((m) => m.remove())
+    tidy.current()
+    return () => {
+      plates.current.forEach((p) => p.marker.remove())
+      plates.current = []
+    }
   }, [props.legs, props.open, props.stops, ready])
 
   // ---- parking

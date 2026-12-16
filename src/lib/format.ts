@@ -29,6 +29,19 @@ export function clockShort(ms: number, timeZone?: string): string {
 /** "2026-12-16T22:29:00Z", the form both routing services read. */
 export const isoTime = (ms: number) => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z')
 
+/** "2026-12-16T18:30" as a clock on the wall of that time zone would show it. The form time fields use. */
+export function wallTime(ms: number, timeZone?: string): string {
+  return new Date(ms).toLocaleString('sv-SE', { timeZone }).slice(0, 16).replace(' ', 'T')
+}
+
+/** The other way around: the moment when a clock in that time zone shows this time. */
+export function fromWallTime(text: string, timeZone?: string): number {
+  const asUtc = Date.parse(`${text.slice(0, 16)}:00Z`)
+  const ahead = (ms: number) => Date.parse(`${wallTime(ms, timeZone)}:00Z`) - Math.floor(ms / 60000) * 60000
+  // The second round settles times right after the clocks change.
+  return asUtc - ahead(asUtc - ahead(asUtc))
+}
+
 const usesMiles = /-(US|GB|LR|MM)$/i.test(typeof navigator === 'undefined' ? 'en-US' : navigator.language)
 
 export function distance(meters: number, miles = usesMiles): string {
@@ -43,7 +56,7 @@ export function distance(meters: number, miles = usesMiles): string {
 }
 
 const SMALL = new Set(['and', 'at', 'of', 'the', 'via', 'to', 'in', 'on', 'for'])
-const KEEP = /^(NE|NW|SE|SW|N|S|E|W|FS|NS|US|UK|JFK|LGA|EWR|SFO|LAX|MIT|NYU|UCLA|II|III|IV|[A-Z]\d+[A-Z]?|\d+[A-Z]{1,2})$/
+const KEEP = /^(NE|NW|SE|SW|N|S|E|W|FS|NS|US|UK|JFK|LGA|EWR|SFO|LAX|MIT|NYU|UCLA|II|III|IV|[A-Z]\d+[A-Z]?|\d+[A-Z](?![A-Z]))$/
 
 /** Many agencies publish stop names in capitals. "FORBES AVE + MOREWOOD AVE" becomes "Forbes Ave + Morewood Ave". */
 export function tidyName(name: string): string {
@@ -56,6 +69,7 @@ export function tidyName(name: string): string {
     .map((word, i) => {
       if (!/[A-Za-z]/.test(word) || KEEP.test(word)) return word
       const low = word.toLowerCase()
+      if (/^\d/.test(word)) return low
       if (i > 0 && SMALL.has(low)) return low
       return (low.charAt(0).toUpperCase() + low.slice(1)).replace(/^Mc([a-z])/, (_, c: string) => `Mc${c.toUpperCase()}`)
     })

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { clockShort, distance, duration, tidyName } from './format'
-import { boxAround, decodeLine, lineLength, lineStart, metersBetween, middleOf } from './geo'
+import { clockShort, distance, duration, fromWallTime, tidyName, wallTime } from './format'
+import { boxAround, decodeLine, lineLength, lineStart, metersBetween } from './geo'
 import { tripFromHash, tripToHash } from './link'
+import { shortestOrder } from './order'
 import { looksLikeAddress, parseEntry, parseList } from './parse'
 import type { LngLat, Trip } from './types'
 
@@ -58,7 +59,6 @@ describe('geo', () => {
     const total = lineLength(line)
     expect(lineLength(lineStart(line, total / 4))).toBeCloseTo(total / 4, 3)
     expect(lineStart(line, total * 2)).toEqual(line)
-    expect(middleOf(line)[1]).toBeCloseTo(0.01, 6)
   })
 
   it('draws a box of the right size', () => {
@@ -89,11 +89,20 @@ describe('format', () => {
     expect(clockShort(t, 'America/Los_Angeles')).toBe('2:29')
   })
 
+  it('reads a time the way a clock in that city shows it', () => {
+    const t = Date.UTC(2026, 11, 16, 23, 30)
+    expect(wallTime(t, 'America/Los_Angeles')).toBe('2026-12-16T15:30')
+    expect(fromWallTime('2026-12-16T15:30', 'America/Los_Angeles')).toBe(t)
+    // The morning after the clocks go forward in March.
+    expect(fromWallTime('2027-03-14T09:00', 'America/New_York')).toBe(Date.UTC(2027, 2, 14, 13, 0))
+  })
+
   it('calms down names written in capitals', () => {
     expect(tidyName('FORBES AVE + MOREWOOD AVE FS (CARNEGIE MELLON)')).toBe('Forbes Ave + Morewood Ave FS (Carnegie Mellon)')
     expect(tidyName('LEXINGTON AV/E 42 ST')).toBe('Lexington Av/E 42 St')
     expect(tidyName('Grand Central-42 St')).toBe('Grand Central-42 St')
     expect(tidyName('JFK')).toBe('JFK')
+    expect(tidyName('19TH ST OAKLAND')).toBe('19th St Oakland')
     expect(tidyName('MCKEESPORT-HOMESTEAD TO DOWNTOWN')).toBe('McKeesport-Homestead to Downtown')
   })
 })
@@ -142,6 +151,21 @@ describe('reading what people type', () => {
   it('spots street addresses', () => {
     expect(looksLikeAddress('417 S Craig St')).toBe(true)
     expect(looksLikeAddress('Phipps')).toBe(false)
+  })
+})
+
+describe('shortest order', () => {
+  it('sorts stops along a street', () => {
+    const at = (x: number): LngLat => [-80 + x / 100, 40.44]
+    expect(shortestOrder([at(0), at(5), at(1), at(4), at(2)])).toEqual([0, 2, 4, 3, 1])
+  })
+
+  it('finds the best order, checked against trying them all', () => {
+    const points = [3, 14, 15, 92, 65, 35, 89].map((n, i): LngLat => [-80 + ((n * 37) % 50) / 500, 40.4 + ((n * 91 + i * 13) % 50) / 500])
+    const length = (o: number[]) => o.reduce((t, v, i) => (i ? t + metersBetween(points[o[i - 1]], points[v]) : 0), 0)
+    const all = (rest: number[]): number[][] => (rest.length ? rest.flatMap((x) => all(rest.filter((y) => y !== x)).map((o) => [x, ...o])) : [[]])
+    const best = Math.min(...all([1, 2, 3, 4, 5, 6]).map((o) => length([0, ...o])))
+    expect(length(shortestOrder(points))).toBeLessThan(best * 1.02)
   })
 })
 

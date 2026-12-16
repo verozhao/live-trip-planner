@@ -153,13 +153,20 @@ export function readItinerary(it: PlanItinerary, toName: string): Way | null {
     const wait = (start - clockAt) / 1000
     if (wait >= 30) track.push({ kind: 'wait', seconds: wait })
     clockAt = end
-    const coords = decodeLine(leg.legGeometry.points, leg.legGeometry.precision)
+    let coords = decodeLine(leg.legGeometry.points, leg.legGeometry.precision)
+    if (coords.length < 2) {
+      // Walks between two platforms often come without a shape.
+      coords = [
+        [leg.from.lon, leg.from.lat],
+        [leg.to.lon, leg.to.lat],
+      ]
+    }
 
     if (leg.mode === 'WALK') {
       const seconds = (end - start) / 1000
       meters += leg.distance ?? 0
       if (seconds >= 30) track.push({ kind: 'walk', seconds })
-      if (coords.length > 1) paths.push({ kind: 'walk', coords })
+      paths.push({ kind: 'walk', coords })
       if (seconds >= 45) {
         const from = placeName(leg.from, '')
         const to = placeName(leg.to, toName)

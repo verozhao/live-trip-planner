@@ -89,8 +89,3 @@ export function lineStart(coords: LngLat[], meters: number): LngLat[] {
   }
   return out
 }
-
-/** The point halfway along a line. */
-export function middleOf(coords: LngLat[]): LngLat {
-  return lineStart(coords, lineLength(coords) / 2).at(-1) ?? coords[0]
-}

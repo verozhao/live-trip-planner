@@ -65,6 +65,8 @@ export function moveStop(trip: Trip, from: number, to: number): Trip {
   return withStops(trip, stops)
 }
 
+export const reorder = (trip: Trip, order: number[]): Trip => withStops(trip, order.map((i) => trip.stops[i]))
+
 export function chooseFor(trip: Trip, key: string, change: Partial<LegChoice>): Trip {
   const next = { ...trip.choices[key], ...change }
   for (const k of Object.keys(next) as (keyof LegChoice)[]) if (next[k] === undefined) delete next[k]

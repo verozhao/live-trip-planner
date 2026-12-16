@@ -1,5 +1,5 @@
 import type { Feature, FeatureCollection, LineString, MultiLineString, Point } from 'geojson'
-import { lineLength, lineStart, middleOf } from '../lib/geo'
+import { lineLength, lineStart } from '../lib/geo'
 import type { LngLat, PathPart } from '../lib/types'
 
 /** One leg as the map needs it. */
@@ -78,4 +78,9 @@ export function litLine(leg: LegDrawing | null, share = 1): FeatureCollection {
   return { type: 'FeatureCollection', features }
 }
 
-export const labelSpot = (leg: LegDrawing): LngLat => middleOf(wholeLine(leg))
+/** Where the time of a leg can stand: halfway along its line, or a bit before or after when that spot is taken. */
+export function labelSpots(leg: LegDrawing): LngLat[] {
+  const line = wholeLine(leg)
+  const length = lineLength(line)
+  return [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8].map((share) => lineStart(line, length * share).at(-1)!)
+}

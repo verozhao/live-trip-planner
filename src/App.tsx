@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { duration } from './lib/format'
 import { metersBetween } from './lib/geo'
 import { legKey, tripFromHash, tripToHash } from './lib/link'
-import { addStops, chooseFor, EMPTY_TRIP, isText, isTrip, moveStop, removeStop, renameStop, useStored } from './lib/store'
+import { shortestOrder } from './lib/order'
+import { addStops, chooseFor, EMPTY_TRIP, isText, isTrip, moveStop, removeStop, renameStop, reorder, useStored } from './lib/store'
 import type { LegChoice, LngLat, Place, Prefer, Trip } from './lib/types'
 import { MODES } from './lib/types'
 import type { LegDrawing } from './map/lines'
@@ -12,7 +13,7 @@ import { travelSeconds, viewLeg } from './plan/compose'
 import { dataKey, LegLoader } from './plan/loader'
 import { nameOfPoint, type Near } from './services/places'
 import { LinkIcon, PlusIcon, SettingsIcon } from './ui/icons'
-import { PasteList } from './ui/PasteList'
+import { type Pasted, PasteList } from './ui/PasteList'
 import { PlaceSearch } from './ui/PlaceSearch'
 import { Settings } from './ui/Settings'
 import { type Leg, TripList } from './ui/TripList'
@@ -55,7 +56,7 @@ export function App() {
   const [look, setLook] = useStored<Look>('look', 'night', isLook)
   const [trafficKey, setTrafficKey] = useStored<string>('traffic-key', '', isText)
   const [openKey, setOpenKey] = useState<string | null>(null)
-  const [pasting, setPasting] = useState<string | null>(null)
+  const [pasting, setPasting] = useState<Pasted | null>(null)
   const [settings, setSettings] = useState(false)
   const [toast, setToast] = useState<Toast | null>(null)
   const [now, setNow] = useState(Date.now)
@@ -64,6 +65,8 @@ export function App() {
   loader.current ??= new LegLoader()
   const found = useSyncExternalStore(loader.current.subscribe, loader.current.getSnapshot)
 
+  const current = useRef(trip)
+  current.current = trip
   const panel = useRef<HTMLElement>(null)
   const mapCenter = useRef<LngLat | null>(null)
   const here = useRef<LngLat | null>(null)
@@ -74,14 +77,14 @@ export function App() {
       const shared = tripFromHash(location.hash)
       if (!shared) return
       history.replaceState(null, '', location.pathname + location.search)
-      setTrip((old) => {
-        const places = (t: Trip) => t.stops.map((s) => `${s.name}@${s.lat},${s.lon}`).join()
-        if (old.stops.length && places(old) !== places(shared)) {
-          setToast({ text: 'Opened the trip from the link.', action: 'Go back to mine', run: () => setTrip(old) })
-        }
-        return shared
-      })
+      const old = current.current
+      const places = (t: Trip) => t.stops.map((s) => `${s.name}@${s.lat.toFixed(4)},${s.lon.toFixed(4)}`).join()
+      if (places(old) === places(shared)) return
+      setTrip(shared)
       setOpenKey(null)
+      if (old.stops.length) {
+        setToast({ text: 'Opened the trip from the link.', action: 'Go back to mine', run: () => setTrip(old) })
+      }
     }
     read()
     addEventListener('hashchange', read)
@@ -204,6 +207,18 @@ export function App() {
     setToast({ text: 'Cleared the trip.', action: 'Undo', run: () => setTrip(before) })
   }
 
+  const sortStops = () => {
+    const before = trip
+    const order = shortestOrder(trip.stops.map((s) => [s.lon, s.lat]))
+    if (order.every((v, i) => v === i)) {
+      setToast({ text: 'This is already the shortest order.' })
+      return
+    }
+    setOpenKey(null)
+    setTrip(reorder(trip, order))
+    setToast({ text: `Sorted to the shortest way from ${trip.stops[0].name}.`, action: 'Undo', run: () => setTrip(before) })
+  }
+
   const share = async () => {
     const url = `${location.origin}${location.pathname}${tripToHash(trip)}`
     if (isPhone() && navigator.share) {
@@ -277,14 +292,14 @@ export function App() {
                 autoFocus
                 near={near}
                 onPick={(p) => add([p])}
-                onList={setPasting}
+                onList={(text) => setPasting({ text, missing: 0 })}
               />
-              <button type="button" className="text-button" onClick={() => setPasting('')}>
+              <button type="button" className="text-button" onClick={() => setPasting({ text: '', missing: 0 })}>
                 Paste a list of places
               </button>
             </>
           ) : (
-            <PasteList initial={pasting} near={near} onAdd={add} onClose={() => setPasting(null)} />
+            <PasteList value={pasting} near={near} onChange={setPasting} onAdd={add} onClose={() => setPasting(null)} />
           )}
         </main>
       )}
@@ -297,7 +312,7 @@ export function App() {
                 <>
                   <h1>{total ? duration(total) : 'Your trip'}</h1>
                   <p>
-                    {complete ? 'in all' : 'so far, still looking'}, going by{' '}
+                    {total ? (complete ? 'in all, ' : 'so far, ') : ''}going by{' '}
                     <label className="prefer">
                       <span className="sr">Go by</span>
                       <select value={prefer} onChange={(e) => setAll(e.target.value as Prefer)}>
@@ -327,6 +342,14 @@ export function App() {
             </div>
           </header>
 
+          {legs.length > 0 && !trafficKey && (
+            <p className="empty-roads">
+              Car times are for empty roads, so they are never picked as the fastest.{' '}
+              <button type="button" className="text-button" onClick={() => setSettings(true)}>
+                Turn on live traffic
+              </button>
+            </p>
+          )}
           <TripList
             trip={trip}
             legs={legs}
@@ -355,14 +378,19 @@ export function App() {
                 autoFocus={trip.stops.length === 1}
                 near={near}
                 onPick={(p) => add([p])}
-                onList={setPasting}
+                onList={(text) => setPasting({ text, missing: 0 })}
               />
             ) : (
-              <PasteList initial={pasting} near={near} onAdd={add} onClose={() => setPasting(null)} />
+              <PasteList value={pasting} near={near} onChange={setPasting} onAdd={add} onClose={() => setPasting(null)} />
             )}
           </div>
           <footer className="trip-foot">
-            <button type="button" className="text-button" onClick={() => setPasting('')}>
+            {trip.stops.length > 3 && (
+              <button type="button" className="text-button" onClick={sortStops}>
+                Shortest order
+              </button>
+            )}
+            <button type="button" className="text-button" onClick={() => setPasting({ text: '', missing: 0 })}>
               Paste a list
             </button>
             <button type="button" className="text-button" onClick={startOver}>
@@ -406,12 +434,24 @@ function Panel({ ref, openKey, children }: { ref: React.Ref<HTMLElement>; openKe
     if (openKey) setSize((s) => (s === 'low' ? 'mid' : s))
   }, [openKey])
 
+  // Typing on a phone: pull the sheet up and bring the field to the top, so the results stay above the keyboard.
+  const typing = (e: React.FocusEvent) => {
+    const field = e.target
+    if (!isPhone() || !field.matches('.search-field, .paste textarea')) return
+    setSize('high')
+    setTimeout(() => field.closest('.add')?.scrollIntoView({ block: 'start' }), 340)
+  }
+
   return (
     <aside
       ref={ref}
       className={`sign sign-${size}${drag === null ? '' : ' sign-dragging'}`}
       style={drag === null ? undefined : { height: drag }}
       aria-label="Your trip"
+      onFocus={typing}
+      onBlur={(e) => {
+        if (isPhone() && e.target.matches('.search-field') && !e.currentTarget.contains(e.relatedTarget)) setSize('mid')
+      }}
     >
       <button
         type="button"

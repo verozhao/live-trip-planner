@@ -39,8 +39,8 @@ export interface LegView {
   waitMinutes: number
 }
 
-/** A change costs effort and can go wrong, so it has to save more than 3 minutes to be worth suggesting. */
-const CHANGE_COST_MS = 3 * 60000
+/** A change costs effort and can go wrong, so it has to save more than 5 minutes to be worth suggesting. */
+const CHANGE_COST_MS = 5 * 60000
 
 const at = (p: { lat: number; lon: number }): LngLat => [p.lon, p.lat]
 
@@ -122,7 +122,7 @@ function driveWay(
   return {
     id: `drive:${spot?.id ?? 'door'}`,
     mode: 'drive',
-    title: spot ? 'Drive and park' : 'Drive',
+    title: 'Drive',
     leaveAt: start,
     arriveAt: parked + walk * 1000,
     track: [...carTrack(car), ...(walk >= 30 ? [{ kind: 'walk', seconds: walk } as TrackPart] : [])],
@@ -181,10 +181,10 @@ export function viewLeg(
     ride: car ? rideWay(car, to, start, waitMinutes) : null,
     drive: car ? driveWay(car, to, start, spot, spot ? data?.toSpot?.[spot.id]?.value : undefined) : null,
   }
-  const fastest = MODES.reduce<Mode | null>((best, m) => {
-    const w = ways[m]
-    return w && (!best || w.arriveAt < ways[best]!.arriveAt) ? m : best
-  }, null)
+  // A drive on an empty road looks quick at any hour, so a car only counts as fastest when its time includes traffic.
+  const honest = MODES.filter((m) => ways[m] && ways[m].source !== 'no-traffic')
+  const rivals = honest.length ? honest : MODES.filter((m) => ways[m])
+  const fastest = rivals.reduce<Mode | null>((best, m) => (!best || ways[m]!.arriveAt < ways[best]!.arriveAt ? m : best), null)
   const liked = prefer === 'fastest' ? fastest : prefer
 
   return {

@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { clock, clockShort, distance, duration } from '../lib/format'
+import { clock, clockShort, distance, duration, fromWallTime, wallTime } from '../lib/format'
 import type { LegChoice, Mode, Stop, Way } from '../lib/types'
 import { MODES } from '../lib/types'
 import { type LegData, type LegView, type Load, travelSeconds } from '../plan/compose'
@@ -81,7 +81,7 @@ export function ClosedLeg({ from, to, view, data, onOpen }: Pick<Props, 'from' |
         <>
           <span className="leg-line">
             <b>{duration(total)}</b> {way.title}
-            {way.mode === 'transit' && way.note && <i className={isLate(way) ? 'late' : ''}>{way.note}</i>}
+            {(way.note || way.source === 'no-traffic') && <i className={isLate(way) ? 'late' : ''}>{note(way)}</i>}
           </span>
           <Track way={way} scale={{ start: view.start, span: total, ticks: [] }} thin />
         </>
@@ -95,14 +95,14 @@ export function ClosedLeg({ from, to, view, data, onOpen }: Pick<Props, 'from' |
 function LeaveAt({ view, choice, onChoose }: Pick<Props, 'view' | 'choice' | 'onChoose'>) {
   const [editing, setEditing] = useState(false)
   const id = useId()
-  const local = (ms: number) => {
-    const d = new Date(ms)
-    return new Date(ms - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
-  }
+  const day = (ms: number) => new Date(ms).toLocaleDateString(undefined, { weekday: 'long', timeZone: view.tz })
   if (!editing) {
+    const today = day(view.start) === day(Date.now())
     return (
       <p className="leave">
-        {choice.leaveAt ? `For ${clock(view.start, view.tz)}` : `For right now, ${clock(view.start, view.tz)}`}
+        {choice.leaveAt
+          ? `For ${today ? '' : `${day(view.start)}, `}${clock(view.start, view.tz)}`
+          : `For right now, ${clock(view.start, view.tz)}`}
         <button type="button" className="text-button" onClick={() => setEditing(true)}>
           Change time
         </button>
@@ -121,10 +121,10 @@ function LeaveAt({ view, choice, onChoose }: Pick<Props, 'view' | 'choice' | 'on
         id={id}
         type="datetime-local"
         autoFocus
-        defaultValue={local(choice.leaveAt ?? Date.now())}
-        min={local(Date.now())}
+        defaultValue={wallTime(choice.leaveAt ?? Date.now(), view.tz)}
+        min={wallTime(Date.now(), view.tz)}
         onChange={(e) => {
-          const t = new Date(e.target.value).getTime()
+          const t = e.target.value ? fromWallTime(e.target.value, view.tz) : 0
           if (t > Date.now() + 60000) onChoose({ leaveAt: t, departure: undefined })
         }}
       />
@@ -207,6 +207,13 @@ function Parking({ from, to, view, data, onChoose }: Pick<Props, 'from' | 'to' |
           See prices on SpotHero
         </a>
       </div>
+      {view.spot?.website && (
+        <p>
+          <a href={view.spot.website} target="_blank" rel="noopener noreferrer">
+            {view.spot.name} website
+          </a>
+        </p>
+      )}
       <p className="step-detail">Parking comes from OpenStreetMap, which does not know how many spaces are free. Time to find a space is not counted.</p>
     </div>
   )
@@ -238,7 +245,11 @@ export function OpenLeg(props: Props) {
     <section className="leg-open" aria-label={`From ${from.name} to ${to.name}`} ref={top} tabIndex={-1}>
       <div className="compare">
         <div className="leg-top">
-          <p className="leg-big">{way ? duration(travelSeconds(way, view.start)) : 'Looking'}</p>
+          {way ? (
+            <p className="leg-big">{duration(travelSeconds(way, view.start))}</p>
+          ) : (
+            <p className="leg-big leg-none">{failed ? 'No times yet' : 'Looking it up'}</p>
+          )}
           <button type="button" className="icon-button" onClick={onClose} aria-label="Close this part">
             <CloseIcon />
           </button>
@@ -264,8 +275,17 @@ export function OpenLeg(props: Props) {
                 type="button"
                 role="radio"
                 aria-checked={on}
+                tabIndex={on ? 0 : -1}
                 className={on ? 'way way-on' : 'way'}
                 onClick={() => onChoose({ mode: m })}
+                onKeyDown={(e) => {
+                  const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key]
+                  if (!step) return
+                  e.preventDefault()
+                  const next = MODES[(MODES.indexOf(m) + step + MODES.length) % MODES.length]
+                  onChoose({ mode: next })
+                  e.currentTarget.parentElement?.querySelectorAll<HTMLElement>('.way')[MODES.indexOf(next)]?.focus()
+                }}
               >
                 <span className="way-text">
                   <span className="way-name">{w?.title ?? NAMES[m]}</span>
@@ -298,14 +318,18 @@ export function OpenLeg(props: Props) {
           <div className="later">
             {later.length > 0 && (
               <>
-                <h3>Other departures, by when you leave</h3>
+                <h3>
+                  <span>Leave</span>
+                  <span>Other departures</span>
+                  <span>Arrive</span>
+                </h3>
                 <ul>
                   {later.map((d) => (
                     <li key={d.id}>
                       <button type="button" onClick={() => onChoose({ mode: 'transit', departure: d.id })}>
                         <span>{clock(d.leaveAt, view.tz)}</span>
                         <b>{d.title}</b>
-                        <span>there {clockShort(d.arriveAt, view.tz)}</span>
+                        <span>{clock(d.arriveAt, view.tz)}</span>
                       </button>
                     </li>
                   ))}

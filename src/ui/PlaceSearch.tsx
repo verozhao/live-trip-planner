@@ -100,7 +100,9 @@ export function PlaceSearch({ placeholder, label, autoFocus, near, onPick, onLis
     setText('')
     setFound([])
     setMessage('')
-    field.current?.focus()
+    // With a real keyboard the next place can be typed right away. On a phone the keyboard should get out of the way.
+    if (matchMedia('(hover: hover)').matches) field.current?.focus()
+    else field.current?.blur()
   }
 
   const pick = async (o: Option) => {
