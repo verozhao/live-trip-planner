@@ -69,7 +69,13 @@ describe('comparing the ways for one leg', () => {
   it('does not call an empty road the fastest way', () => {
     const noTraffic = { ...data, car: ready(car()) }
     expect(viewLeg(a, b, noTraffic, {}, 'fastest', start).fastest).toBe('transit')
-    expect(viewLeg(a, b, { car: ready(car()) }, {}, 'fastest', start).fastest).toBe('drive')
+    const down = { state: 'failed' as const, at: 0, why: '' }
+    expect(viewLeg(a, b, { car: ready(car()), transit: down }, {}, 'fastest', start).fastest).toBe('drive')
+  })
+
+  it('picks nothing before transit has answered', () => {
+    expect(viewLeg(a, b, { car: ready(car()) }, {}, 'fastest', start).fastest).toBeNull()
+    expect(viewLeg(a, b, { car: ready(car({ live: true })) }, {}, 'fastest', start).fastest).toBe('drive')
   })
 
   it('uses the wait and the parking place that were picked', () => {

@@ -183,7 +183,9 @@ export function viewLeg(
   }
   // A drive on an empty road looks quick at any hour, so a car only counts as fastest when its time includes traffic.
   const honest = MODES.filter((m) => ways[m] && ways[m].source !== 'no-traffic')
-  const rivals = honest.length ? honest : MODES.filter((m) => ways[m])
+  // While transit is still being looked up, nothing is picked yet. Otherwise the pick would jump a moment later.
+  const answered = data?.transit !== undefined && (data.transit.state === 'failed' || data.transit.value !== undefined)
+  const rivals = honest.length || !answered ? honest : MODES.filter((m) => ways[m])
   const fastest = rivals.reduce<Mode | null>((best, m) => (!best || ways[m]!.arriveAt < ways[best]!.arriveAt ? m : best), null)
   const liked = prefer === 'fastest' ? fastest : prefer
 
