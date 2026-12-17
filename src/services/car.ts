@@ -1,0 +1,237 @@
+import { isoTime } from '../lib/format'
+import { decodeLine, metersBetween } from '../lib/geo'
+import { getJson, HttpError, spaced } from '../lib/net'
+import type { LngLat } from '../lib/types'
+
+export interface Turn {
+  text: string
+  meters: number
+}
+
+export interface CarRoute {
+  seconds: number
+  meters: number
+  coords: LngLat[]
+  turns: Turn[]
+  /** True when the time includes the traffic that is on the road now. */
+  live: boolean
+  /** How much longer than an empty road, in seconds. Only known with live traffic. */
+  delay: number
+  /** Compared with the normal traffic for this hour, in seconds. Negative means quicker than usual. */
+  versusUsual?: number
+  /** Slow stretches, as index ranges into coords. */
+  jams: { from: number; to: number }[]
+}
+
+export interface FootRoute {
+  seconds: number
+  meters: number
+  coords: LngLat[]
+}
+
+/** No drive or walk is possible here, so asking again will not help. */
+export class NoRoad extends Error {}
+
+/** Both services answer an impossible trip with error 400 and say why in the body. */
+function roadError(e: unknown): unknown {
+  const impossible = e instanceof HttpError && e.status === 400 && /NoRoute|NoSegment|NO_ROUTE_FOUND|MAP_MATCHING_FAILURE/.test(e.body)
+  return impossible ? new NoRoad() : e
+}
+
+type Point = { lat: number; lon: number }
+
+// ---------------------------------------------------------------- without a key: OSRM, no traffic
+
+/** Run by the OpenStreetMap community in Germany. It allows one request per second. */
+const OSRM = 'https://routing.openstreetmap.de'
+
+interface OsrmStep {
+  distance: number
+  duration: number
+  geometry: string
+  name: string
+  ref?: string
+  destinations?: string
+  maneuver: { type: string; modifier?: string; exit?: number }
+}
+
+export interface OsrmAnswer {
+  code: string
+  routes: { legs: { duration: number; distance: number; steps: OsrmStep[] }[] }[]
+}
+
+function roadName(s: OsrmStep): string {
+  return s.name || s.ref?.split(';')[0].trim() || ''
+}
+
+/** Plain words for one OSRM step. Returns nothing when the driver has nothing to do. */
+export function osrmTurn(s: OsrmStep): string | null {
+  const { type, modifier = '', exit } = s.maneuver
+  const road = roadName(s)
+  const onto = road ? ` onto ${road}` : ''
+  const side = /left/.test(modifier) ? 'left' : /right/.test(modifier) ? 'right' : ''
+  const toward = s.destinations ? ` toward ${s.destinations.split(/[,:]/).pop()!.trim()}` : ''
+  switch (type) {
+    case 'depart':
+      return road ? `Start on ${road}` : 'Start driving'
+    case 'arrive':
+      return null
+    case 'merge':
+      return `Merge${side ? ` ${side}` : ''}${onto}`
+    case 'on ramp':
+      return `Take the ramp${side ? ` on the ${side}` : ''}${onto}${toward}`
+    case 'off ramp':
+      return `Take the exit${side ? ` on the ${side}` : ''}${onto}${toward}`
+    case 'fork':
+      return `Keep ${side || 'straight'}${onto}${toward}`
+    case 'roundabout':
+    case 'rotary':
+      return `At the roundabout take exit ${exit ?? 1}${onto}`
+    case 'exit roundabout':
+    case 'exit rotary':
+      return null
+    default:
+      if (modifier === 'uturn') return `Make a U-turn${onto}`
+      if (!side) return road ? `Continue on ${road}` : null
+      return `${/slight/.test(modifier) ? 'Bear' : /sharp/.test(modifier) ? 'Turn sharp' : 'Turn'} ${side}${onto}`
+  }
+}
+
+function readOsrmLeg(leg: OsrmAnswer['routes'][0]['legs'][0]): CarRoute {
+  const coords: LngLat[] = []
+  const turns: Turn[] = []
+  for (const step of leg.steps) {
+    const piece = decodeLine(step.geometry, 6)
+    coords.push(...(coords.length ? piece.slice(1) : piece))
+    const text = osrmTurn(step)
+    if (text) turns.push({ text, meters: step.distance })
+    else if (turns.length) turns[turns.length - 1].meters += step.distance
+  }
+  return { seconds: leg.duration, meters: leg.distance, coords, turns, live: false, delay: 0, jams: [] }
+}
+
+async function osrm(profile: 'car' | 'foot', points: Point[], signal?: AbortSignal): Promise<CarRoute[]> {
+  const at = points.map((p) => `${p.lon.toFixed(6)},${p.lat.toFixed(6)}`).join(';')
+  const url = `${OSRM}/routed-${profile}/route/v1/driving/${at}?overview=false&steps=true&geometries=polyline6`
+  const answer = await spaced('osrm', 1100, () => getJson<OsrmAnswer>(url, { signal, timeoutMs: 20000 })).catch((e) => {
+    throw roadError(e)
+  })
+  if (answer.code !== 'Ok' || !answer.routes[0]) throw new NoRoad()
+  const legs = answer.routes[0].legs
+  // Across an ocean the server starts and ends at some far away road and calls it a route. No real way is
+  // shorter than the straight line.
+  const faked = legs.some((leg, i) => {
+    const [a, b] = [points[i], points[i + 1]]
+    return metersBetween([a.lon, a.lat], [b.lon, b.lat]) - leg.distance > 2000
+  })
+  if (faked) throw new NoRoad()
+  return legs.map(readOsrmLeg)
+}
+
+/** Driving times for a whole chain of stops in one request. No traffic. */
+export const driveChain = (points: Point[], signal?: AbortSignal) => osrm('car', points, signal)
+
+export async function walkBetween(from: Point, to: Point, signal?: AbortSignal): Promise<FootRoute> {
+  const [r] = await osrm('foot', [from, to], signal)
+  return { seconds: r.seconds, meters: r.meters, coords: r.coords }
+}
+
+// ---------------------------------------------------------------- with a key: TomTom, live traffic
+
+const TOMTOM = 'https://api.tomtom.com/routing/1/calculateRoute'
+
+export interface TomTomAnswer {
+  routes: {
+    summary: {
+      lengthInMeters: number
+      travelTimeInSeconds: number
+      trafficDelayInSeconds?: number
+      noTrafficTravelTimeInSeconds?: number
+      historicTrafficTravelTimeInSeconds?: number
+    }
+    legs: { points: { latitude: number; longitude: number }[] }[]
+    sections?: {
+      sectionType: string
+      startPointIndex: number
+      endPointIndex: number
+      magnitudeOfDelay?: number
+    }[]
+    guidance?: { instructions: { routeOffsetInMeters: number; message?: string; maneuver?: string }[] }
+  }[]
+}
+
+export function readTomTom(answer: TomTomAnswer): CarRoute {
+  const route = answer.routes[0]
+  if (!route) throw new NoRoad()
+  const s = route.summary
+  const coords = route.legs.flatMap((l) => l.points.map((p): LngLat => [p.longitude, p.latitude]))
+  const free = s.noTrafficTravelTimeInSeconds ?? s.travelTimeInSeconds - (s.trafficDelayInSeconds ?? 0)
+  const steps = route.guidance?.instructions ?? []
+  return {
+    seconds: s.travelTimeInSeconds,
+    meters: s.lengthInMeters,
+    coords,
+    turns: steps
+      .map((i, n) => ({
+        text: i.message ?? '',
+        meters: Math.max(0, (steps[n + 1]?.routeOffsetInMeters ?? s.lengthInMeters) - i.routeOffsetInMeters),
+        arrive: i.maneuver?.startsWith('ARRIVE'),
+      }))
+      .filter((t) => t.text && !t.arrive)
+      .map(({ text, meters }) => ({ text, meters })),
+    live: true,
+    delay: Math.max(0, s.travelTimeInSeconds - free),
+    versusUsual:
+      s.historicTrafficTravelTimeInSeconds === undefined
+        ? undefined
+        : s.travelTimeInSeconds - s.historicTrafficTravelTimeInSeconds,
+    jams: (route.sections ?? [])
+      .filter((x) => x.sectionType === 'TRAFFIC' && (x.magnitudeOfDelay ?? 0) >= 1)
+      .map((x) => ({ from: x.startPointIndex, to: x.endPointIndex })),
+  }
+}
+
+export async function driveLive(
+  from: Point,
+  to: Point,
+  key: string,
+  leaveAt: number | undefined,
+  signal?: AbortSignal,
+): Promise<CarRoute> {
+  const q = new URLSearchParams({
+    key,
+    traffic: 'true',
+    travelMode: 'car',
+    routeType: 'fastest',
+    computeTravelTimeFor: 'all',
+    sectionType: 'traffic',
+    instructionsType: 'text',
+    language: 'en-US',
+  })
+  if (leaveAt) q.set('departAt', isoTime(leaveAt))
+  const url = `${TOMTOM}/${from.lat.toFixed(6)},${from.lon.toFixed(6)}:${to.lat.toFixed(6)},${to.lon.toFixed(6)}/json?${q}`
+  // The free plan allows five requests per second.
+  const answer = await spaced('tomtom', 220, () => getJson<TomTomAnswer>(url, { signal, timeoutMs: 20000 })).catch((e) => {
+    throw roadError(e)
+  })
+  return readTomTom(answer)
+}
+
+/** Makes one small request to see whether a traffic key works, and says in plain words what is wrong if not. */
+export async function checkTrafficKey(key: string): Promise<{ ok: true } | { ok: false; why: string }> {
+  try {
+    await driveLive({ lat: 40.7527, lon: -73.9772 }, { lat: 40.7484, lon: -73.9857 }, key, undefined)
+    return { ok: true }
+  } catch (e) {
+    if (e instanceof HttpError) {
+      if (e.status === 401 || e.status === 403)
+        return {
+          ok: false,
+          why: 'TomTom did not accept this key. Check for a missing letter. If you limited the key to a website, this site has to be on that list.',
+        }
+      if (e.status === 429) return { ok: false, why: 'This key has used up its free requests for now.' }
+      return { ok: false, why: `TomTom answered with error ${e.status}. Try again in a minute.` }
+    }
+    return { ok: false, why: 'Could not reach TomTom. Check your connection and try again.' }
+  }
+}
