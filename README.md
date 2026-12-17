@@ -22,4 +22,4 @@ What is live and what is not
 
 Publishing: every change on `main` is put online by GitHub Pages through `.github/workflows/publish.yml`.
 
-Data: [Transitous](https://transitous.org/sources/) (transit and walking, for open source and non-commercial use), [FOSSGIS OSRM](https://routing.openstreetmap.de/about.html), [OpenStreetMap](https://www.openstreetmap.org/copyright), [OpenFreeMap](https://openfreemap.org), Photon, Nominatim, Postpass and TomTom.
+Data: [Transitous](https://transitous.org/sources/) (transit and walking, for open source and non-commercial use), [FOSSGIS OSRM](https://routing.openstreetmap.de/about.html), [OpenStreetMap](https://www.openstreetmap.org/copyright), [OpenFreeMap](https://openfreemap.org), Valhalla, Photon, Nominatim, Postpass and TomTom.

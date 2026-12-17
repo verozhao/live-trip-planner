@@ -189,6 +189,7 @@ export function App() {
 
   const spots = useMemo(
     () => (openLeg?.view.chosen === 'drive' ? openLeg.view.spots.slice(0, 5) : []),
+    // The markers only need to know which places there are, not how their walking times change.
     [openLeg?.view.chosen, openLeg?.data?.spots],
   )
 

@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import osrmCar from '../test/fixtures/osrm-car.json'
 import parking from '../test/fixtures/parking-pittsburgh.json'
+import planNewYork from '../test/fixtures/plan-new-york.json'
 import planPittsburgh from '../test/fixtures/plan-pittsburgh.json'
+import valhallaWalk from '../test/fixtures/valhalla-walk.json'
 import type { Stop, Way } from '../lib/types'
 import type { CarRoute } from '../services/car'
 import type { ParkingSpot } from '../services/parking'
@@ -86,6 +88,15 @@ describe('comparing the ways for one leg', () => {
     expect(v.ways.drive!.arriveAt).toBe(start + 660 * 1000)
   })
 
+  it('shows the same walk in the parking list and in the headline', () => {
+    const foot = { seconds: 400, meters: 420, coords: [] }
+    const v = viewLeg(a, b, { ...data, toSpot: { one: ready({ car: car(), foot }) } }, {}, 'fastest', start)
+    expect(v.spot).toMatchObject({ id: 'one', walkSeconds: 400, routed: true })
+    expect(v.spots[1]).toMatchObject({ id: 'two', walkSeconds: 60 })
+    expect(v.spots[1].routed).toBeUndefined()
+    expect(v.ways.drive!.arriveAt).toBe(start + (600 + 400) * 1000)
+  })
+
   it('splits traffic from driving', () => {
     const v = viewLeg(a, b, data, {}, 'fastest', start)
     expect(v.ways.ride!.track.map((p) => p.kind)).toEqual(['wait', 'car', 'delay'])
@@ -127,6 +138,7 @@ describe('loading', () => {
       const all = osrmCar.routes[0].legs
       return { body: { code: 'Ok', routes: [{ legs: Array.from({ length: legs }, (_, i) => all[i % all.length]) }] } }
     }
+    if (url.includes('valhalla')) return { body: valhallaWalk }
     if (url.includes('postpass')) return { body: parking }
     return { status: 404, body: {} }
   }
@@ -152,7 +164,8 @@ describe('loading', () => {
     { from: b, to: c, open: open === 1 },
   ]
   const count = (part: string) => calls.filter((u) => u.includes(part)).length
-  const settle = () => vi.advanceTimersByTimeAsync(5000)
+  // Long enough for three tries and a fallback.
+  const settle = () => vi.advanceTimersByTimeAsync(9000)
 
   it('asks for the whole drive at once', async () => {
     const loader = new LegLoader()
@@ -241,6 +254,53 @@ describe('loading', () => {
     await settle()
     expect(loader.trafficIssue).toBeNull()
     expect(loader.getSnapshot().get(dataKey(legs()[0]))!.car).toMatchObject({ state: 'ready', value: { live: true } })
+  })
+
+  it('asks again when a single request is refused, instead of falling back', async () => {
+    let refused = 0
+    answer = (url) => {
+      if (url.includes('transitous') && refused++ === 0) throw new TypeError('Failed to fetch')
+      // This saved answer also holds the walk, so there is no reason to ask anyone else.
+      return url.includes('transitous') ? { body: planNewYork } : usual(url)
+    }
+    const loader = new LegLoader()
+    loader.want(legs(0).slice(0, 1), '')
+    await settle()
+    expect(count('transitous')).toBe(2)
+    expect(count('valhalla')).toBe(0)
+    expect(loader.getSnapshot().get(dataKey(legs()[0]))!.transit).toMatchObject({ state: 'ready', value: { walk: { seconds: 2445 } } })
+  })
+
+  it('still knows the walk when the transit server is down', async () => {
+    answer = (url) => (url.includes('transitous') ? { status: 503, body: {} } : usual(url))
+    const loader = new LegLoader()
+    loader.want(legs(0).slice(0, 1), '')
+    await settle()
+    const d = loader.getSnapshot().get(dataKey(legs()[0]))!
+    expect(d.transit!.state).toBe('failed')
+    expect(d.foot).toMatchObject({ state: 'ready', value: { seconds: valhallaWalk.trip.summary.time } })
+  })
+
+  describe('the walk from parking', () => {
+    const spot = { id: 'g', lat: 40.441, lon: -79.995 }
+    const walkTo = async () => {
+      const loader = new LegLoader()
+      loader.want([{ ...legs(0)[0], spot }], '')
+      await settle()
+      return loader.getSnapshot().get(dataKey(legs()[0]))!.toSpot!.g
+    }
+
+    it('comes from the transit service', async () => {
+      answer = (url) => (url.includes('transitous') ? { body: planNewYork } : usual(url))
+      expect(await walkTo()).toMatchObject({ state: 'ready', value: { foot: { seconds: 2445 } } })
+      expect(count('transitModes=&')).toBe(1)
+      expect(count('valhalla')).toBe(0)
+    })
+
+    it('comes from the backup when that service is down', async () => {
+      answer = (url) => (url.includes('transitous') ? { status: 503, body: {} } : usual(url))
+      expect(await walkTo()).toMatchObject({ state: 'ready', value: { foot: { seconds: valhallaWalk.trip.summary.time } } })
+    })
   })
 
   it('asks again at once for what failed, and only for that', async () => {

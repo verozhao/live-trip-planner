@@ -171,7 +171,11 @@ export function viewLeg(
 
   const foot = transit?.walk ?? data?.foot?.value
   const car = data?.car?.value
-  const spots = data?.spots?.value ?? []
+  // The list and the headline have to agree, so a walk that was really worked out replaces the estimate.
+  const spots = (data?.spots?.value ?? []).map((s) => {
+    const foot = data?.toSpot?.[s.id]?.value?.foot
+    return foot ? { ...s, walkSeconds: foot.seconds, routed: true } : s
+  })
   const spot = spots.find((s) => s.id === choice.spot) ?? spots[0] ?? null
   const waitMinutes = choice.wait ?? GUESSED_WAIT_MIN
 
