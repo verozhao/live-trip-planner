@@ -2,17 +2,20 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useS
 import { duration } from './lib/format'
 import { metersBetween } from './lib/geo'
 import { legKey, tripFromHash, tripToHash } from './lib/link'
-import { shortestOrder } from './lib/order'
+import { isLocked, type Locked } from './lib/lock'
 import { addStops, chooseFor, EMPTY_TRIP, isText, isTrip, moveStop, removeStop, renameStop, reorder, useStored } from './lib/store'
 import type { LegChoice, LngLat, Place, Prefer, Trip } from './lib/types'
 import { MODES } from './lib/types'
 import type { LegDrawing } from './map/lines'
 import type { Look } from './map/style'
-import { travelSeconds, viewLeg } from './plan/compose'
+import { fastestForTrip, legOfTrip, travelSeconds, viewLeg } from './plan/compose'
 import { dataKey, LegLoader } from './plan/loader'
+import type { End } from './plan/order'
+import { suggestOrder } from './plan/planner'
 import { nameOfPoint, type Near } from './services/places'
 import { MapGuard } from './ui/MapGuard'
 import { LinkIcon, PlusIcon, SettingsIcon } from './ui/icons'
+import { type Advice, OrderPlan } from './ui/OrderPlan'
 import { type Pasted, PasteList } from './ui/PasteList'
 import { PlaceSearch } from './ui/PlaceSearch'
 import { Settings } from './ui/Settings'
@@ -23,6 +26,7 @@ const MapView = lazy(() => import('./map/MapView').then((m) => ({ default: m.Map
 
 const isPrefer = (v: unknown): v is Prefer => v === 'fastest' || MODES.includes(v as never)
 const isLook = (v: unknown): v is Look => v === 'night' || v === 'day'
+const isEnd = (v: unknown): v is End => v === 'anywhere' || v === 'last' || v === 'start'
 const isPhone = () => matchMedia('(max-width: 859px)').matches
 
 const PREFER_NAMES: Record<Prefer, string> = {
@@ -60,6 +64,12 @@ export function App() {
   const [prefer, setPrefer] = useStored<Prefer>('prefer', 'fastest', isPrefer)
   const [look, setLook] = useStored<Look>('look', 'night', isLook)
   const [trafficKey, setTrafficKey] = useStored<string>('traffic-key', '', isText)
+  /** Which built-in key the stored key was unlocked from. Empty for a key someone pasted in themselves. */
+  const [keyFrom, setKeyFrom] = useStored<string>('traffic-key-from', '', isText)
+  const [builtIn, setBuiltIn] = useState<Locked | null>(null)
+  const [end, setEnd] = useStored<End>('end', 'anywhere', isEnd)
+  const [advice, setAdvice] = useState<Advice | null>(null)
+  const [adviceTry, setAdviceTry] = useState(0)
   const [openKey, setOpenKey] = useState<string | null>(null)
   const [pasting, setPasting] = useState<Pasted | null>(null)
   /** Stop that was clicked in the list. A new array each time, so clicking twice moves the map twice. */
@@ -98,6 +108,24 @@ export function App() {
     return () => removeEventListener('hashchange', read)
   }, [setTrip])
 
+  // ---- the traffic key that comes with the site, locked with a password
+  useEffect(() => {
+    fetch('./traffic-key.json', { cache: 'no-cache' })
+      .then((answer) => (answer.ok ? answer.json() : null))
+      .then((value: unknown) => {
+        if (isLocked(value)) setBuiltIn(value)
+      })
+      // No built-in key is fine. The site then works with the free data, or with a key someone pastes in.
+      .catch(() => undefined)
+  }, [])
+  useEffect(() => {
+    // The built-in key was replaced, so the one this device unlocked earlier is no longer the right one.
+    if (builtIn && keyFrom && keyFrom !== builtIn.salt) {
+      setTrafficKey('')
+      setKeyFrom('')
+    }
+  }, [builtIn, keyFrom, setTrafficKey, setKeyFrom])
+
   // ---- the clock moves on, and old times are asked again
   useEffect(() => {
     const tick = () => {
@@ -132,7 +160,7 @@ export function App() {
   const zones = useRef(new Map<string, string>())
   const reading = useRef<{ id: string; departure?: string } | null>(null)
   const legs = useMemo((): Leg[] => {
-    return trip.stops.slice(1).map((to, i) => {
+    const all = trip.stops.slice(1).map((to, i) => {
       const from = trip.stops[i]
       const id = legKey(from, to)
       const saved = trip.choices[id] ?? {}
@@ -146,6 +174,11 @@ export function App() {
       if (id === openKey) reading.current = { id, departure: view.ways.transit?.id }
       return { id, from, to, choice, data, view }
     })
+    if (prefer === 'fastest') {
+      const whole = fastestForTrip(all.map((l) => l.view))
+      for (const l of all) if (!l.choice.mode) l.view.chosen = legOfTrip(l.view, whole)
+    }
+    return all
   }, [trip, found, prefer, now, openKey])
 
   const openIndex = legs.findIndex((l) => l.id === openKey)
@@ -165,6 +198,39 @@ export function App() {
     )
     // `legs` changes with every tick of the clock. Only these parts of it matter here.
   }, [asks, openKey, spotId, trafficKey])
+
+  // ---- route planning: is there a quicker order for these stops?
+  const firstStop = trip.stops[0]
+  const lastStop = trip.stops[trip.stops.length - 1]
+  const loops =
+    trip.stops.length > 2 && metersBetween([firstStop.lon, firstStop.lat], [lastStop.lon, lastStop.lat]) < 60
+  const ends: End = loops ? 'last' : end
+  const orderBy = prefer === 'walk' ? 'foot' : 'car'
+  const orderId =
+    trip.stops.length < 3
+      ? ''
+      : `${trip.stops.map((s) => `${s.lat},${s.lon}`).join(';')}|${ends}|${orderBy}|${trafficKey ? 'live' : 'free'}`
+  useEffect(() => {
+    if (!orderId) {
+      setAdvice(null)
+      return
+    }
+    const stop = new AbortController()
+    setAdvice((a) => (a?.id === orderId ? a : { id: orderId, state: 'working' }))
+    // A short pause, so that adding several places in a row asks only once.
+    const timer = setTimeout(async () => {
+      try {
+        const value = await suggestOrder(current.current.stops, ends, orderBy, trafficKey, stop.signal)
+        if (!stop.signal.aborted) setAdvice({ id: orderId, state: 'ready', value })
+      } catch {
+        if (!stop.signal.aborted) setAdvice({ id: orderId, state: 'failed' })
+      }
+    }, 600)
+    return () => {
+      clearTimeout(timer)
+      stop.abort()
+    }
+  }, [orderId, adviceTry])
 
   // ---- what the map draws
   const lastDrawings = useRef<LegDrawing[]>([])
@@ -225,17 +291,16 @@ export function App() {
     setToast({ text: 'Cleared the trip.', action: 'Undo', run: () => setTrip(before), trip: EMPTY_TRIP })
   }
 
-  const sortStops = () => {
+  const applyOrder = (order: number[]) => {
     const before = trip
-    const order = shortestOrder(trip.stops.map((s) => [s.lon, s.lat]))
-    if (order.every((v, i) => v === i)) {
-      setToast({ text: 'This is already the shortest order.' })
-      return
-    }
+    let after = reorder(trip, order)
+    // Coming back to the start is one more stop at the end of the list.
+    if (ends === 'start') after = addStops(after, [after.stops[0]])
     setOpenKey(null)
-    const after = reorder(trip, order)
     setTrip(after)
-    setToast({ text: `Sorted to the shortest way from ${trip.stops[0].name}.`, action: 'Undo', run: () => setTrip(before), trip: after })
+    const moved = order.some((v, i) => v !== i)
+    const text = moved ? 'Your stops are now in the quickest order.' : `Added the way back to ${trip.stops[0].name}.`
+    setToast({ text, action: 'Undo', run: () => setTrip(before), trip: after })
   }
 
   const share = async () => {
@@ -370,13 +435,24 @@ export function App() {
             </div>
           </header>
 
-          {legs.length > 0 && !trafficKey && (
-            <p className="empty-roads">
-              Car times are for empty roads, so other ways come first.{' '}
+          {builtIn && !trafficKey && legs.length > 0 && (
+            <p className="unlock-line">
+              Plan with live traffic.{' '}
               <button type="button" className="text-button" onClick={() => setSettings(true)}>
-                Turn on live traffic
+                Enter the password
               </button>
             </p>
+          )}
+          {advice && advice.id === orderId && (
+            <OrderPlan
+              stops={trip.stops}
+              advice={advice}
+              end={ends}
+              loops={loops}
+              onEnd={setEnd}
+              onUse={applyOrder}
+              onRetry={() => setAdviceTry((n) => n + 1)}
+            />
           )}
           <TripList
             trip={trip}
@@ -384,6 +460,7 @@ export function App() {
             openKey={openKey}
             hasTrafficKey={trafficKey !== ''}
             trafficIssue={loader.current.trafficIssue}
+            trafficLabel={builtIn ? 'Unlock live traffic' : 'Add live traffic'}
             onOpen={setOpenKey}
             onChoose={(key, change) => setTrip((t) => chooseFor(t, key, change))}
             onRename={(id, name) => setTrip((t) => renameStop(t, id, name))}
@@ -416,11 +493,6 @@ export function App() {
             )}
           </div>
           <footer className="trip-foot">
-            {trip.stops.length > 3 && (
-              <button type="button" className="text-button" onClick={sortStops}>
-                Shortest order
-              </button>
-            )}
             <button type="button" className="text-button" onClick={() => setPasting({ text: '', missing: 0 })}>
               Paste a list
             </button>
@@ -449,7 +521,17 @@ export function App() {
         </div>
       )}
       {settings && (
-        <Settings look={look} trafficKey={trafficKey} onLook={setLook} onTrafficKey={setTrafficKey} onClose={() => setSettings(false)} />
+        <Settings
+          look={look}
+          trafficKey={trafficKey}
+          builtIn={builtIn}
+          onLook={setLook}
+          onTrafficKey={(key, from = '') => {
+            setTrafficKey(key)
+            setKeyFrom(from)
+          }}
+          onClose={() => setSettings(false)}
+        />
       )}
     </div>
   )

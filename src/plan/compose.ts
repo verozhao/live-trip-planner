@@ -28,6 +28,8 @@ export interface LegData {
 export interface LegView {
   /** Epoch ms the clock starts from: now, or the time that was picked. */
   start: number
+  /** True when the times are for a moment that was picked, not for right now. */
+  planned: boolean
   ways: Record<Mode, Way | null>
   /** Every departure that can still be caught, earliest arrival first. */
   departures: Way[]
@@ -41,6 +43,9 @@ export interface LegView {
 
 /** A change costs effort and can go wrong, so it has to save more than 5 minutes to be worth suggesting. */
 const CHANGE_COST_MS = 5 * 60000
+/** Up to 10 minutes on foot is fine. Every minute beyond that counts like half a minute of arriving later. */
+const EASY_WALK_S = 600
+const walkSeconds = (way: Way) => way.track.reduce((t, p) => (p.kind === 'walk' ? t + p.seconds : t), 0)
 
 const at = (p: { lat: number; lon: number }): LngLat => [p.lon, p.lat]
 
@@ -165,7 +170,8 @@ export function viewLeg(
   const transit = data?.transit?.value
   const departures = (transit?.ways ?? []).filter((w) => w.leaveAt >= start - 45000).map((w) => stayFirst(w, start))
   const suggested = departures.reduce<Way | null>((best, w) => {
-    const cost = (x: Way) => x.arriveAt + (x.changes ?? 0) * CHANGE_COST_MS
+    const cost = (x: Way) =>
+      x.arriveAt + (x.changes ?? 0) * CHANGE_COST_MS + Math.max(0, walkSeconds(x) - EASY_WALK_S) * 500
     return !best || cost(w) < cost(best) ? w : best
   }, null)
 
@@ -185,16 +191,15 @@ export function viewLeg(
     ride: car ? rideWay(car, to, start, waitMinutes) : null,
     drive: car ? driveWay(car, to, start, spot, spot ? data?.toSpot?.[spot.id]?.value : undefined) : null,
   }
-  // A drive on an empty road looks quick at any hour, so a car only counts as fastest when its time includes traffic.
-  const honest = MODES.filter((m) => ways[m] && ways[m].source !== 'no-traffic')
   // While transit is still being looked up, nothing is picked yet. Otherwise the pick would jump a moment later.
   const answered = data?.transit !== undefined && (data.transit.state === 'failed' || data.transit.value !== undefined)
-  const rivals = honest.length || !answered ? honest : MODES.filter((m) => ways[m])
+  const rivals = answered ? MODES.filter((m) => ways[m]) : []
   const fastest = rivals.reduce<Mode | null>((best, m) => (!best || ways[m]!.arriveAt < ways[best]!.arriveAt ? m : best), null)
   const liked = prefer === 'fastest' ? fastest : prefer
 
   return {
     start,
+    planned: start > now + 60000,
     ways,
     departures,
     fastest,
@@ -207,3 +212,37 @@ export function viewLeg(
 }
 
 export const travelSeconds = (way: Way, start: number) => (way.arriveAt - start) / 1000
+
+/** Nobody waits for a bus or a car to go this far. */
+const SHORT_HOP_S = 600
+
+/**
+ * Under "the fastest way" one way of travelling is picked for the whole trip: the one with the least time in
+ * total. Picking per leg would switch between your own car and a taxi from one leg to the next, which nobody does.
+ * A leg that cannot be done that way counts with its own quickest way. Returns null while times are still missing.
+ */
+export function fastestForTrip(views: LegView[]): Mode | null {
+  if (views.some((v) => !v.fastest)) return null
+  let best: Mode | null = null
+  let least = Infinity
+  for (const mode of MODES) {
+    let total = 0
+    for (const v of views) {
+      const way = v.ways[mode] ?? (v.fastest ? v.ways[v.fastest] : null)
+      total += way ? travelSeconds(way, v.start) : Infinity
+    }
+    if (total < least) {
+      best = mode
+      least = total
+    }
+  }
+  return best
+}
+
+/** The way shown for one leg of such a trip. Short hops are walked, except with your own car, which has to come along. */
+export function legOfTrip(view: LegView, trip: Mode | null): Mode {
+  const walk = view.ways.walk
+  if (trip !== 'drive' && walk && travelSeconds(walk, view.start) <= SHORT_HOP_S) return 'walk'
+  if (trip && view.ways[trip]) return trip
+  return view.fastest ?? view.chosen
+}

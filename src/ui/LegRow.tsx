@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { clock, clockShort, distance, duration, fromWallTime, wallTime } from '../lib/format'
-import type { LegChoice, Mode, Stop, Way } from '../lib/types'
+import { clock, duration, fromWallTime, wallTime } from '../lib/format'
+import type { LegChoice, Mode, Stop } from '../lib/types'
 import { MODES } from '../lib/types'
 import { type LegData, type LegView, type Load, travelSeconds } from '../plan/compose'
 import { NO_ROAD } from '../plan/loader'
@@ -8,7 +8,7 @@ import { type ParkingSpot, spotHeroLink } from '../services/parking'
 import { googleMapsLink, lyftLink, uberLink } from '../services/rides'
 import { CloseIcon, MinusIcon, PlusIcon } from './icons'
 import { StepRow } from './Steps'
-import { scaleFor, Track } from './Track'
+import { closedNote, headline, secondsOf, wayNote } from './words'
 
 interface Props {
   from: Stop
@@ -19,6 +19,8 @@ interface Props {
   open: boolean
   hasTrafficKey: boolean
   trafficIssue: string | null
+  /** What the link that turns on live traffic says. */
+  trafficLabel: string
   onOpen: () => void
   onClose: () => void
   onChoose: (change: Partial<LegChoice>) => void
@@ -30,62 +32,31 @@ const NAMES: Record<Mode, string> = { transit: 'Transit', walk: 'Walk', ride: 'U
 
 const why = (l?: Load<unknown>) => (l?.state === 'failed' ? l.why : null)
 
-/** What to say in place of a line when there is none. */
+/** What to say in place of a time when there is none. */
 function missing(mode: Mode, d: LegData | undefined): string {
   if (mode === 'transit') {
-    if (d?.transit?.state === 'ready') return 'No departures found for this time'
-    return why(d?.transit) ?? 'Looking up departures'
+    if (d?.transit?.state === 'ready') return 'No bus or train found for this time'
+    return why(d?.transit) ?? 'Looking up buses and trains'
   }
   if (mode === 'walk') {
-    if (d?.transit?.value && (!d.foot || d.foot.state === 'ready')) return 'Over two hours on foot'
+    if (d?.transit?.value && (!d.foot || d.foot.state === 'ready')) return 'Too far to walk'
     return why(d?.foot) ?? (d?.transit?.state === 'failed' && !d.foot ? d.transit.why : 'Working out the walk')
   }
   return why(d?.car) ?? 'Working out the drive'
 }
 
-function note(way: Way): string {
-  if (way.mode === 'ride' || way.mode === 'drive') return way.note ?? 'without traffic'
-  if (way.mode === 'walk') return way.meters ? distance(way.meters) : ''
-  return way.note ?? 'timetable'
-}
-
-const isLate = (way: Way) => /late$|slower than usual$|of traffic$/.test(way.note ?? '')
-
-function sentence(view: LegView, way: Way): string {
-  const there = `there by ${clock(way.arriveAt, view.tz)}`
-  if (way.mode === 'transit') {
-    const wait = Math.round((way.leaveAt - view.start) / 60000)
-    return wait >= 1 ? `Leave at ${clock(way.leaveAt, view.tz)}, ${there}.` : `Leave now, ${there}.`
-  }
-  if (way.mode === 'ride') {
-    return view.waitMinutes
-      ? `${there.replace('there', 'There')}, if a car comes in ${view.waitMinutes} min.`
-      : `${there.replace('there', 'There')}.`
-  }
-  if (way.mode === 'drive' && view.spot) {
-    const walk = way.track.at(-1)
-    const foot = walk?.kind === 'walk' ? ` and a ${duration(walk.seconds)} walk` : ''
-    return `${there.replace('there', 'There')}, with parking${foot}.`
-  }
-  return `${there.replace('there', 'There')}.`
-}
-
 export function ClosedLeg({ from, to, view, data, onOpen }: Pick<Props, 'from' | 'to' | 'view' | 'data' | 'onOpen'>) {
   const way = view.ways[view.chosen]
-  const total = way ? travelSeconds(way, view.start) : 0
   return (
     <button type="button" className="leg-closed" aria-expanded="false" onClick={onOpen}>
       <span className="sr">
         From {from.name} to {to.name}:{' '}
       </span>
       {way ? (
-        <>
-          <span className="leg-line">
-            <b>{duration(total)}</b> {way.title}
-            {(way.note || way.source === 'no-traffic') && <i className={isLate(way) ? 'late' : ''}>{note(way)}</i>}
-          </span>
-          <Track way={way} scale={{ start: view.start, span: total, ticks: [] }} thin />
-        </>
+        <span className="leg-line">
+          <b>{duration(travelSeconds(way, view.start))}</b> {way.title}
+          {closedNote(way) && <i className="late">{closedNote(way)}</i>}
+        </span>
       ) : (
         <span className="leg-line">{missing(view.chosen, data)}</span>
       )}
@@ -101,9 +72,7 @@ function LeaveAt({ view, choice, onChoose }: Pick<Props, 'view' | 'choice' | 'on
     const day = new Date(view.start).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: view.tz })
     return (
       <p className="leave">
-        {choice.leaveAt
-          ? `For ${today ? '' : `${day}, `}${clock(view.start, view.tz)}`
-          : `For right now, ${clock(view.start, view.tz)}`}
+        {choice.leaveAt ? `Ready to leave ${today ? '' : `${day}, `}at ${clock(view.start, view.tz)}` : 'Ready to leave now'}
         <button type="button" className="text-button" onClick={() => setEditing(true)}>
           Change time
         </button>
@@ -117,7 +86,7 @@ function LeaveAt({ view, choice, onChoose }: Pick<Props, 'view' | 'choice' | 'on
   }
   return (
     <p className="leave">
-      <label htmlFor={id}>Leave at</label>
+      <label htmlFor={id}>Ready to leave at</label>
       <input
         id={id}
         type="datetime-local"
@@ -223,25 +192,50 @@ function Parking({ from, to, view, data, onChoose }: Pick<Props, 'from' | 'to' |
   )
 }
 
-function TrafficLine({ hasTrafficKey, trafficIssue, onTraffic }: Pick<Props, 'hasTrafficKey' | 'trafficIssue' | 'onTraffic'>) {
+function TrafficLine({ hasTrafficKey, trafficIssue, trafficLabel, onTraffic }: Pick<Props, 'hasTrafficKey' | 'trafficIssue' | 'trafficLabel' | 'onTraffic'>) {
   if (hasTrafficKey && !trafficIssue) return null
   return (
     <p className="traffic-line">
-      {trafficIssue ?? 'This drive time is for an empty road.'}{' '}
+      {trafficIssue ?? 'Car times do not count traffic.'}{' '}
       <button type="button" className="text-button" onClick={onTraffic}>
-        {trafficIssue ? 'Check the key' : 'Turn on live traffic'}
+        {trafficIssue ? 'Check the key' : trafficLabel}
       </button>
     </p>
+  )
+}
+
+/** The other buses and trains, folded away until someone wants a different one. */
+function OtherTransit({ view, onChoose }: Pick<Props, 'view' | 'onChoose'>) {
+  const others = view.departures.filter((d) => d.id !== view.ways.transit?.id).slice(0, 5)
+  if (!others.length) return null
+  return (
+    <details className="fold others">
+      <summary>{others.length === 1 ? '1 other bus or train' : `${others.length} other buses and trains`}</summary>
+      <ul>
+        {others.map((d) => (
+          <li key={d.id}>
+            <button type="button" onClick={() => onChoose({ mode: 'transit', departure: d.id })}>
+              <span className="others-times">
+                {clock(d.leaveAt, view.tz)} to {clock(d.arriveAt, view.tz)}
+              </span>
+              <b>{duration(travelSeconds(d, d.leaveAt))}</b>
+              <span className="others-how">
+                {d.title}
+                {secondsOf(d, 'walk') >= 60 && `, ${duration(secondsOf(d, 'walk'))} walking`}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </details>
   )
 }
 
 export function OpenLeg(props: Props) {
   const { from, to, view, data, choice, onChoose, onClose, onRetry } = props
   const way = view.ways[view.chosen]
-  const scale = scaleFor(view.start, MODES.map((m) => view.ways[m]))
   const top = useRef<HTMLDivElement>(null)
   const failed = why(data?.transit) ?? why(data?.car)
-  const later = view.departures.filter((d) => d.id !== view.ways.transit?.id).slice(0, 5)
 
   useEffect(() => top.current?.focus({ preventScroll: true }), [])
 
@@ -258,18 +252,10 @@ export function OpenLeg(props: Props) {
             <CloseIcon />
           </button>
         </div>
-        {way && <p className="leg-sentence">{sentence(view, way)}</p>}
+        <p className="leg-sentence">{way ? headline(view, way, to.name) : `to ${to.name}`}</p>
         <LeaveAt view={view} choice={choice} onChoose={onChoose} />
 
-        <div className="ways" role="radiogroup" aria-label="Ways to get there">
-          <div className="clock" aria-hidden="true">
-            <span className="clock-now">{choice.leaveAt ? clockShort(view.start, view.tz) : 'now'}</span>
-            {scale.ticks.map((t) => (
-              <span key={t} style={{ left: `${((t - view.start) / 1000 / scale.span) * 100}%` }}>
-                {clockShort(t, view.tz)}
-              </span>
-            ))}
-          </div>
+        <div className="ways" role="radiogroup" aria-label={`Ways to get to ${to.name}`}>
           {MODES.map((m) => {
             const w = view.ways[m]
             const on = m === view.chosen
@@ -291,18 +277,9 @@ export function OpenLeg(props: Props) {
                   e.currentTarget.parentElement?.querySelectorAll<HTMLElement>('.way')[MODES.indexOf(next)]?.focus()
                 }}
               >
-                <span className="way-text">
-                  <span className="way-name">{w?.title ?? NAMES[m]}</span>
-                  {w ? (
-                    <>
-                      <span className={isLate(w) ? 'way-note late' : 'way-note'}>{note(w)}</span>
-                      <b className="way-time">{duration(travelSeconds(w, view.start))}</b>
-                    </>
-                  ) : (
-                    <span className="way-note">{missing(m, data)}</span>
-                  )}
-                </span>
-                {w ? <Track way={w} scale={scale} /> : <span className="track" />}
+                <span className="way-name">{NAMES[m]}</span>
+                {w && <b className="way-time">{duration(travelSeconds(w, view.start))}</b>}
+                <span className="way-note">{w ? wayNote(view, w) : missing(m, data)}</span>
               </button>
             )
           })}
@@ -318,38 +295,8 @@ export function OpenLeg(props: Props) {
             )}
           </p>
         )}
-        {(view.chosen === 'ride' || view.chosen === 'drive') && way && <TrafficLine {...props} />}
-
-        {view.chosen === 'transit' && (
-          <div className="later">
-            {later.length > 0 && (
-              <>
-                <h3>
-                  <span>Leave</span>
-                  <span>Other departures</span>
-                  <span>Arrive</span>
-                </h3>
-                <ul>
-                  {later.map((d) => (
-                    <li key={d.id}>
-                      <button type="button" onClick={() => onChoose({ mode: 'transit', departure: d.id })}>
-                        <span>{clock(d.leaveAt, view.tz)}</span>
-                        <b>{d.title}</b>
-                        <span>{clock(d.arriveAt, view.tz)}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </>
-            )}
-            <p className="credit">
-              Times from{' '}
-              <a href="https://transitous.org/sources/" target="_blank" rel="noopener">
-                Transitous
-              </a>
-            </p>
-          </div>
-        )}
+        {(view.ways.ride || view.ways.drive) && <TrafficLine {...props} />}
+        {view.chosen === 'transit' && <OtherTransit view={view} onChoose={onChoose} />}
       </div>
 
       {way && (

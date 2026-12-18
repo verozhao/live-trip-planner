@@ -1,6 +1,7 @@
 import { isoTime } from '../lib/format'
 import { decodeLine, metersBetween } from '../lib/geo'
 import { getJson, HttpError, persistent, spaced } from '../lib/net'
+import { routeUrl, totalUrl } from './tomtom'
 import type { LngLat } from '../lib/types'
 
 export interface Turn {
@@ -47,7 +48,9 @@ type Point = { lat: number; lon: number }
 
 /** Both run by the OpenStreetMap community in Germany, which allows one request per second. */
 const OSRM = 'https://routing.openstreetmap.de/routed-car/route/v1/driving'
+const OSRM_TABLE = 'https://routing.openstreetmap.de/routed-car/table/v1/driving'
 const VALHALLA = 'https://valhalla1.openstreetmap.de/route'
+const VALHALLA_TABLE = 'https://valhalla1.openstreetmap.de/sources_to_targets'
 const community = <T>(url: string, signal?: AbortSignal) =>
   persistent(() => spaced('fossgis', 1100, () => getJson<T>(url, { signal, timeoutMs: 20000 }))).catch((e) => {
     throw roadError(e)
@@ -134,6 +137,27 @@ export async function driveChain(points: Point[], signal?: AbortSignal): Promise
   return legs.map(readOsrmLeg)
 }
 
+/**
+ * Seconds between every pair of stops, in one request: `times[a][b]` is from a to b. Driving is for empty
+ * roads. Pairs with no way between them are Infinity.
+ */
+export async function roadTimes(by: 'car' | 'foot', points: Point[], signal?: AbortSignal): Promise<number[][]> {
+  if (by === 'car') {
+    const at = points.map((p) => `${p.lon.toFixed(6)},${p.lat.toFixed(6)}`).join(';')
+    const table = await community<{ code: string; durations: (number | null)[][] }>(`${OSRM_TABLE}/${at}?annotations=duration`, signal)
+    if (table.code !== 'Ok') throw new NoRoad()
+    return table.durations.map((row) => row.map((s) => s ?? Infinity))
+  }
+  // On foot the other service is used, for the same reason as in backupWalk below.
+  const places = points.map((p) => ({ lat: Number(p.lat.toFixed(6)), lon: Number(p.lon.toFixed(6)) }))
+  const ask = { sources: places, targets: places, costing: 'pedestrian' }
+  const table = await community<{ sources_to_targets: { time: number | null }[][] }>(
+    `${VALHALLA_TABLE}?json=${encodeURIComponent(JSON.stringify(ask))}`,
+    signal,
+  )
+  return table.sources_to_targets.map((row) => row.map((cell) => cell.time ?? Infinity))
+}
+
 export interface ValhallaAnswer {
   trip: {
     legs: { shape: string }[]
@@ -164,8 +188,6 @@ export async function backupWalk(from: Point, to: Point, signal?: AbortSignal): 
 }
 
 // ---------------------------------------------------------------- with a key: TomTom, live traffic
-
-const TOMTOM = 'https://api.tomtom.com/routing/1/calculateRoute'
 
 export interface TomTomAnswer {
   routes: {
@@ -218,6 +240,12 @@ export function readTomTom(answer: TomTomAnswer): CarRoute {
   }
 }
 
+/** The free plan allows five requests per second. */
+const tomtom = <T>(url: string, signal?: AbortSignal) =>
+  spaced('tomtom', 220, () => getJson<T>(url, { signal, timeoutMs: 20000 })).catch((e) => {
+    throw roadError(e)
+  })
+
 export async function driveLive(
   from: Point,
   to: Point,
@@ -225,23 +253,15 @@ export async function driveLive(
   leaveAt: number | undefined,
   signal?: AbortSignal,
 ): Promise<CarRoute> {
-  const q = new URLSearchParams({
-    key,
-    traffic: 'true',
-    travelMode: 'car',
-    routeType: 'fastest',
-    computeTravelTimeFor: 'all',
-    sectionType: 'traffic',
-    instructionsType: 'text',
-    language: 'en-US',
-  })
-  if (leaveAt) q.set('departAt', isoTime(leaveAt))
-  const url = `${TOMTOM}/${from.lat.toFixed(6)},${from.lon.toFixed(6)}:${to.lat.toFixed(6)},${to.lon.toFixed(6)}/json?${q}`
-  // The free plan allows five requests per second.
-  const answer = await spaced('tomtom', 220, () => getJson<TomTomAnswer>(url, { signal, timeoutMs: 20000 })).catch((e) => {
-    throw roadError(e)
-  })
-  return readTomTom(answer)
+  return readTomTom(await tomtom<TomTomAnswer>(routeUrl(from, to, key, leaveAt ? isoTime(leaveAt) : undefined), signal))
+}
+
+/** Seconds to drive through these stops in this order, in the traffic of now. One request for the whole trip. */
+export async function driveTotalLive(points: Point[], key: string, signal?: AbortSignal): Promise<number> {
+  const answer = await tomtom<TomTomAnswer>(totalUrl(points, key), signal)
+  const seconds = answer.routes[0]?.summary.travelTimeInSeconds
+  if (!Number.isFinite(seconds)) throw new NoRoad()
+  return seconds
 }
 
 /** Makes one small request to see whether a traffic key works, and says in plain words what is wrong if not. */

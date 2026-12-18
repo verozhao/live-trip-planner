@@ -8,7 +8,7 @@ import type { Stop, Way } from '../lib/types'
 import type { CarRoute } from '../services/car'
 import type { ParkingSpot } from '../services/parking'
 import { readPlan, type PlanAnswer } from '../services/transit'
-import { type LegData, trafficNote, viewLeg } from './compose'
+import { fastestForTrip, legOfTrip, type LegData, trafficNote, viewLeg } from './compose'
 import { dataKey, LegLoader, type LegRequest, NO_ROAD } from './loader'
 
 const a: Stop = { id: 'a', name: 'Campus', address: '', lat: 40.4433, lon: -79.9436 }
@@ -68,16 +68,18 @@ describe('comparing the ways for one leg', () => {
     expect(v.fastest).toBe('drive')
   })
 
-  it('does not call an empty road the fastest way', () => {
+  it('picks the quickest of all ways, also when the car time has no traffic in it', () => {
     const noTraffic = { ...data, car: ready(car()) }
-    expect(viewLeg(a, b, noTraffic, {}, 'fastest', start).fastest).toBe('transit')
-    const down = { state: 'failed' as const, at: 0, why: '' }
-    expect(viewLeg(a, b, { car: ready(car()), transit: down }, {}, 'fastest', start).fastest).toBe('drive')
+    const v = viewLeg(a, b, noTraffic, {}, 'fastest', start)
+    expect(v.fastest).toBe('drive')
+    // The page still says that this time does not count traffic.
+    expect(v.ways.drive!.source).toBe('no-traffic')
   })
 
-  it('picks nothing before transit has answered', () => {
+  it('picks nothing before transit has answered, so the pick does not jump', () => {
     expect(viewLeg(a, b, { car: ready(car()) }, {}, 'fastest', start).fastest).toBeNull()
-    expect(viewLeg(a, b, { car: ready(car({ live: true })) }, {}, 'fastest', start).fastest).toBe('drive')
+    const down = { state: 'failed' as const, at: 0, why: '' }
+    expect(viewLeg(a, b, { car: ready(car()), transit: down }, {}, 'fastest', start).fastest).toBe('drive')
   })
 
   it('uses the wait and the parking place that were picked', () => {
@@ -123,6 +125,44 @@ describe('comparing the ways for one leg', () => {
     const quick = { ...base, id: 'quick', changes: 2, arriveAt: base.arriveAt - 9 * MIN }
     const v = viewLeg(a, b, { transit: ready({ ...transit, ways: [quick, base] }) }, {}, 'transit', start)
     expect(v.ways.transit!.id).toBe(base.id)
+  })
+
+  it('suggests a change of bus over a long walk', () => {
+    // The case from a real trip: one bus and 25 minutes on foot, or two buses and arriving 2 minutes earlier.
+    const base = transit.ways[0]
+    const longWalk = { ...base, id: 'long walk', changes: 0, track: [{ kind: 'transit' as const, seconds: 1800 }, { kind: 'walk' as const, seconds: 1500 }] }
+    const twoBuses = { ...base, id: 'two buses', changes: 1, arriveAt: base.arriveAt - 2 * MIN, track: [{ kind: 'transit' as const, seconds: 3000 }, { kind: 'walk' as const, seconds: 240 }] }
+    const v = viewLeg(a, b, { transit: ready({ ...transit, ways: [longWalk, twoBuses] }) }, {}, 'transit', start)
+    expect(v.ways.transit!.id).toBe('two buses')
+  })
+})
+
+describe('one way of travelling for the whole trip', () => {
+  const transit = readPlan(planPittsburgh as PlanAnswer, b.name)
+  const start = transit.ways[0].leaveAt - 3 * MIN
+  const foot = (seconds: number) => ready({ seconds, meters: seconds, coords: [] })
+  // Driving wins the first leg by a minute, a taxi wins the second. Per leg that would be "drive, then taxi".
+  const one = viewLeg(a, b, { transit: ready(transit), car: ready(car({ seconds: 600 })), spots: ready([garage('g', 180)]), foot: foot(3000) }, {}, 'fastest', start)
+  const two = viewLeg(b, c, { transit: ready({ ...transit, ways: [] }), car: ready(car({ seconds: 300 })), spots: ready([garage('h', 600)]), foot: foot(2400) }, {}, 'fastest', start)
+
+  it('does not switch between the own car and a taxi from leg to leg', () => {
+    expect([one.fastest, two.fastest]).toEqual(['drive', 'ride'])
+    const whole = fastestForTrip([one, two])
+    expect(whole).toBe('ride')
+    expect([one, two].map((v) => legOfTrip(v, whole))).toEqual(['ride', 'ride'])
+  })
+
+  it('walks a short hop, but not when the own car has to come along', () => {
+    const hop = viewLeg(a, b, { transit: ready({ ...transit, ways: [] }), car: ready(car({ seconds: 120 })), foot: foot(300) }, {}, 'fastest', start)
+    expect(legOfTrip(hop, 'ride')).toBe('walk')
+    expect(legOfTrip(hop, 'transit')).toBe('walk')
+    expect(legOfTrip(hop, 'drive')).toBe('drive')
+  })
+
+  it('waits until every leg has its times', () => {
+    const loading = viewLeg(b, c, { car: ready(car()) }, {}, 'fastest', start)
+    expect(fastestForTrip([one, loading])).toBeNull()
+    expect(legOfTrip(loading, null)).toBe(loading.chosen)
   })
 })
 
