@@ -21,6 +21,11 @@ export interface Locked {
 /** Letters and digits that cannot be mixed up when read or typed: no i, l, o, 0 or 1. */
 const ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789'
 const STIRS = 600000
+/**
+ * The most stirs a locked key may ask for. The setup command uses this many for a short password, because nothing
+ * counts wrong tries: all that slows down someone trying every short password is the time one try takes.
+ */
+export const MOST_STIRS = 5000000
 
 const toText = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes))
 const toBytes = (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0))
@@ -79,7 +84,7 @@ export function isLocked(value: unknown): value is Locked {
     (l.form === 'code' || l.form === 'text') &&
     Number.isInteger(l.iterations) &&
     l.iterations >= 100000 &&
-    l.iterations <= 5000000 &&
+    l.iterations <= MOST_STIRS &&
     [l.salt, l.iv, l.data].every((t) => typeof t === 'string' && t.length > 0 && t.length < 2000)
   )
 }

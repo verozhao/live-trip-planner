@@ -32,3 +32,5 @@ npm run lock-key   # asks for your TomTom key and gives you a password, then wri
 
 - The locked key is safe to publish. Only someone with the password can use it, once per device.
 - With the key, car and taxi times and the order of the stops are counted with the traffic of the moment.
+
+Updated 2026-12-18: the setup command also changes the password. Run `npm run lock-key` again to give the key that is there a new password, or to put in a different key. A short password is taken too, four letters or digits at least, but it only keeps out people who are passing by. The locked key is public and nothing counts wrong tries, so a computer can try every short password. To slow that down a short password is stirred much longer, and unlocking with it takes a few seconds.
