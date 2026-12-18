@@ -25,6 +25,8 @@ export interface ParkingSpot {
   lon: number
   meters: number
   walkSeconds: number
+  /** True when walkSeconds is a real route. Until then it is worked out from the straight line. */
+  routed?: boolean
   /** Someone wrote down who runs it, what it costs or what it is called. Bare lots are often private. */
   known: boolean
 }

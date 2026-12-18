@@ -1,9 +1,9 @@
 import { metersBetween } from '../lib/geo'
 import { HttpError } from '../lib/net'
 import type { Stop } from '../lib/types'
-import { type CarRoute, driveChain, driveLive, NoRoad, walkBetween } from '../services/car'
+import { backupWalk, type CarRoute, driveChain, driveLive, type FootRoute, NoRoad } from '../services/car'
 import { findParking } from '../services/parking'
-import { planTransit } from '../services/transit'
+import { planTransit, planWalk } from '../services/transit'
 import type { LegData, Load } from './compose'
 
 export interface LegRequest {
@@ -144,7 +144,7 @@ export class LegLoader {
     const close = metersBetween([r.from.lon, r.from.lat], [r.to.lon, r.to.lat]) < 8000
     const d = this.legs.get(id)
     if (close && !d?.foot && !d?.transit?.value?.walk && (!ok || d?.transit?.value)) {
-      await this.run(id, 'foot', () => walkBetween(r.from, r.to))
+      await this.run(id, 'foot', () => backupWalk(r.from, r.to))
     }
   }
 
@@ -228,15 +228,19 @@ export class LegLoader {
     for (const r of need) void this.run(dataKey(r), 'car', () => this.drive(r.from, r.to, r.leaveAt))
   }
 
+  private async walk(from: { lat: number; lon: number }, to: { lat: number; lon: number }): Promise<FootRoute> {
+    return (await planWalk(from, to).catch(() => null)) ?? backupWalk(from, to)
+  }
+
   private async loadToSpot(id: string, r: LegRequest, spot: NonNullable<LegRequest['spot']>) {
-    const set = (l: Load<{ car: CarRoute; foot: Awaited<ReturnType<typeof walkBetween>> }>) =>
+    const set = (l: Load<{ car: CarRoute; foot: FootRoute }>) =>
       this.patch(id, { toSpot: { ...this.legs.get(id)?.toSpot, [spot.id]: l } })
     const before = this.legs.get(id)?.toSpot?.[spot.id]?.value
     set({ state: 'loading', value: before, at: Date.now() })
     try {
       const [car, foot] = await Promise.all([
         this.drive(r.from, spot, r.leaveAt),
-        before?.foot ?? walkBetween(spot, r.to),
+        before?.foot ?? this.walk(spot, r.to),
       ])
       set({ state: 'ready', value: { car, foot }, at: Date.now() })
     } catch (e) {

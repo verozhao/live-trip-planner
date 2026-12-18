@@ -130,7 +130,7 @@ export function Settings({ look, trafficKey, onLook, onTrafficKey, onClose }: Pr
             <a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener">
               FOSSGIS
             </a>
-            . With a key: TomTom.
+            . With a key, roads come from TomTom.
           </li>
           <li>
             Map, places and parking:{' '}

@@ -1,6 +1,6 @@
 import { distance, duration, isoTime, tidyName } from '../lib/format'
 import { decodeLine } from '../lib/geo'
-import { getJson, spaced } from '../lib/net'
+import { getJson, persistent, spaced } from '../lib/net'
 import type { LngLat, PathPart, Step, TrackPart, Way } from '../lib/types'
 
 /**
@@ -253,6 +253,28 @@ export function readPlan(answer: PlanAnswer, toName: string): TransitAnswer {
   }
 }
 
+/** Queues requests, because the service answers about three at once and refuses the rest. */
+const ask = (q: URLSearchParams, signal?: AbortSignal) =>
+  persistent(() => spaced('transitous', 450, () => getJson<PlanAnswer>(`${PLAN_URL}?${q}`, { signal, timeoutMs: 25000 })))
+
+/**
+ * Only the walk between two places, without looking up departures. Used from parking to the door: this service finds
+ * the right side of a building, where the other free ones now and then lead the long way around it.
+ */
+export async function planWalk(
+  from: { lat: number; lon: number },
+  to: { lat: number; lon: number },
+  signal?: AbortSignal,
+): Promise<TransitAnswer['walk']> {
+  const q = new URLSearchParams({
+    fromPlace: `${from.lat},${from.lon}`,
+    toPlace: `${to.lat},${to.lon}`,
+    transitModes: '',
+    maxDirectTime: '7200',
+  })
+  return readPlan(await ask(q, signal), '').walk
+}
+
 export async function planTransit(
   from: { lat: number; lon: number },
   to: { lat: number; lon: number; name: string },
@@ -270,7 +292,5 @@ export async function planTransit(
     language: 'en',
   })
   if (leaveAt) q.set('time', isoTime(leaveAt))
-  // It answers about three requests at once and refuses the rest, so a trip with many stops has to queue.
-  const answer = await spaced('transitous', 450, () => getJson<PlanAnswer>(`${PLAN_URL}?${q}`, { signal, timeoutMs: 25000 }))
-  return readPlan(answer, to.name)
+  return readPlan(await ask(q, signal), to.name)
 }

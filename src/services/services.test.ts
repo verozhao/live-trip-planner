@@ -3,11 +3,12 @@ import planNewYork from '../test/fixtures/plan-new-york.json'
 import planPittsburgh from '../test/fixtures/plan-pittsburgh.json'
 import osrmCar from '../test/fixtures/osrm-car.json'
 import parking from '../test/fixtures/parking-pittsburgh.json'
+import valhallaWalk from '../test/fixtures/valhalla-walk.json'
 import photon from '../test/fixtures/photon-phipps.json'
 import nominatim from '../test/fixtures/nominatim-craig.json'
 import { metersBetween } from '../lib/geo'
 import type { LngLat } from '../lib/types'
-import { osrmTurn, readTomTom, type OsrmAnswer, type TomTomAnswer } from './car'
+import { osrmTurn, readTomTom, readValhalla, type OsrmAnswer, type TomTomAnswer } from './car'
 import { rankSpots, readSpot, spotLabel } from './parking'
 import { readNominatim, readPhoton } from './places'
 import { lyftLink, uberLink } from './rides'
@@ -123,6 +124,16 @@ describe('driving', () => {
       { text: 'Leave from Frew Street', meters: 400 },
       { text: 'Turn left onto Forbes Avenue', meters: 5300 },
     ])
+  })
+})
+
+describe('walking from parking', () => {
+  it('reads a short walk across the street', () => {
+    const walk = readValhalla(valhallaWalk)
+    expect(Math.round(walk.seconds / 60)).toBe(3)
+    expect(walk.meters).toBe(155)
+    expect(metersBetween(walk.coords[0], [-79.9490541, 40.4437092])).toBeLessThan(60)
+    expect(metersBetween(walk.coords.at(-1)!, [-79.9486383, 40.4450632])).toBeLessThan(60)
   })
 })
 

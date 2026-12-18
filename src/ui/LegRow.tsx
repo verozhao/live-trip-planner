@@ -195,7 +195,10 @@ function Parking({ from, to, view, data, onChoose }: Pick<Props, 'from' | 'to' |
                 <small>{spotFacts(s)}</small>
                 {!s.known && <small className="late">Check the signs, it may be private</small>}
               </span>
-              <em>{duration(s.walkSeconds)} walk</em>
+              <em>
+                {s.routed ? '' : 'about '}
+                {duration(s.walkSeconds)} walk
+              </em>
             </label>
           ))}
         </fieldset>

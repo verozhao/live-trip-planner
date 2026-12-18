@@ -1,6 +1,6 @@
 import { isoTime } from '../lib/format'
 import { decodeLine, metersBetween } from '../lib/geo'
-import { getJson, HttpError, spaced } from '../lib/net'
+import { getJson, HttpError, persistent, spaced } from '../lib/net'
 import type { LngLat } from '../lib/types'
 
 export interface Turn {
@@ -32,9 +32,12 @@ export interface FootRoute {
 /** No drive or walk is possible here, so asking again will not help. */
 export class NoRoad extends Error {}
 
-/** Both services answer an impossible trip with error 400 and say why in the body. */
+/** These services answer an impossible trip with error 400 and say why in the body. */
 function roadError(e: unknown): unknown {
-  const impossible = e instanceof HttpError && e.status === 400 && /NoRoute|NoSegment|NO_ROUTE_FOUND|MAP_MATCHING_FAILURE/.test(e.body)
+  const impossible =
+    e instanceof HttpError &&
+    e.status === 400 &&
+    /NoRoute|NoSegment|NO_ROUTE_FOUND|MAP_MATCHING_FAILURE|"error_code":(154|171|442)\b/.test(e.body)
   return impossible ? new NoRoad() : e
 }
 
@@ -42,8 +45,13 @@ type Point = { lat: number; lon: number }
 
 // ---------------------------------------------------------------- without a key: OSRM, no traffic
 
-/** Run by the OpenStreetMap community in Germany. It allows one request per second. */
-const OSRM = 'https://routing.openstreetmap.de'
+/** Both run by the OpenStreetMap community in Germany, which allows one request per second. */
+const OSRM = 'https://routing.openstreetmap.de/routed-car/route/v1/driving'
+const VALHALLA = 'https://valhalla1.openstreetmap.de/route'
+const community = <T>(url: string, signal?: AbortSignal) =>
+  persistent(() => spaced('fossgis', 1100, () => getJson<T>(url, { signal, timeoutMs: 20000 }))).catch((e) => {
+    throw roadError(e)
+  })
 
 interface OsrmStep {
   distance: number
@@ -110,12 +118,10 @@ function readOsrmLeg(leg: OsrmAnswer['routes'][0]['legs'][0]): CarRoute {
   return { seconds: leg.duration, meters: leg.distance, coords, turns, live: false, delay: 0, jams: [] }
 }
 
-async function osrm(profile: 'car' | 'foot', points: Point[], signal?: AbortSignal): Promise<CarRoute[]> {
+/** Driving times for a whole chain of stops in one request. No traffic. */
+export async function driveChain(points: Point[], signal?: AbortSignal): Promise<CarRoute[]> {
   const at = points.map((p) => `${p.lon.toFixed(6)},${p.lat.toFixed(6)}`).join(';')
-  const url = `${OSRM}/routed-${profile}/route/v1/driving/${at}?overview=false&steps=true&geometries=polyline6`
-  const answer = await spaced('osrm', 1100, () => getJson<OsrmAnswer>(url, { signal, timeoutMs: 20000 })).catch((e) => {
-    throw roadError(e)
-  })
+  const answer = await community<OsrmAnswer>(`${OSRM}/${at}?overview=false&steps=true&geometries=polyline6`, signal)
   if (answer.code !== 'Ok' || !answer.routes[0]) throw new NoRoad()
   const legs = answer.routes[0].legs
   // Across an ocean the server starts and ends at some far away road and calls it a route. No real way is
@@ -128,12 +134,33 @@ async function osrm(profile: 'car' | 'foot', points: Point[], signal?: AbortSign
   return legs.map(readOsrmLeg)
 }
 
-/** Driving times for a whole chain of stops in one request. No traffic. */
-export const driveChain = (points: Point[], signal?: AbortSignal) => osrm('car', points, signal)
+export interface ValhallaAnswer {
+  trip: {
+    legs: { shape: string }[]
+    /** Seconds and kilometers. */
+    summary: { time: number; length: number }
+  }
+}
 
-export async function walkBetween(from: Point, to: Point, signal?: AbortSignal): Promise<FootRoute> {
-  const [r] = await osrm('foot', [from, to], signal)
-  return { seconds: r.seconds, meters: r.meters, coords: r.coords }
+export function readValhalla({ trip }: ValhallaAnswer): FootRoute {
+  return {
+    seconds: trip.summary.time,
+    meters: trip.summary.length * 1000,
+    coords: trip.legs.flatMap((l) => decodeLine(l.shape, 6)),
+  }
+}
+
+/**
+ * The walk between two places when the transit service, which normally answers walks, is down. OSRM could do this as
+ * well, but it leads the long way around a building more often: 12 minutes for two places 155 meters apart.
+ */
+export async function backupWalk(from: Point, to: Point, signal?: AbortSignal): Promise<FootRoute> {
+  const ask = {
+    locations: [from, to].map((p) => ({ lat: Number(p.lat.toFixed(6)), lon: Number(p.lon.toFixed(6)) })),
+    costing: 'pedestrian',
+    directions_type: 'none',
+  }
+  return readValhalla(await community<ValhallaAnswer>(`${VALHALLA}?json=${encodeURIComponent(JSON.stringify(ask))}`, signal))
 }
 
 // ---------------------------------------------------------------- with a key: TomTom, live traffic
