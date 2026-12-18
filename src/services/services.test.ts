@@ -6,6 +6,8 @@ import parking from '../test/fixtures/parking-pittsburgh.json'
 import valhallaWalk from '../test/fixtures/valhalla-walk.json'
 import photon from '../test/fixtures/photon-phipps.json'
 import nominatim from '../test/fixtures/nominatim-craig.json'
+import market from '../test/fixtures/nominatim-market.json'
+import museum from '../test/fixtures/nominatim-museum.json'
 import { metersBetween } from '../lib/geo'
 import type { LngLat } from '../lib/types'
 import { osrmTurn, readTomTom, readValhalla, type OsrmAnswer, type TomTomAnswer } from './car'
@@ -172,11 +174,29 @@ describe('places', () => {
     expect(names.filter((n) => n === 'Phipps Conservatory')).toHaveLength(1)
   })
 
-  it('reads an exact street address', () => {
-    expect(readNominatim(nominatim as never)[0]).toMatchObject({
+  it('names a stop by its address when a house number was typed', () => {
+    expect(readNominatim(nominatim as never, true)[0]).toMatchObject({
       name: '417 South Craig Street',
-      address: 'Pittsburgh, Pennsylvania, 15213',
+      address: 'Pittsburgh, Pennsylvania',
     })
+    expect(readNominatim(museum, true)[0].name).toBe('4400 Forbes Avenue')
+  })
+
+  it('keeps the name of a place that was found by its name', () => {
+    expect(readNominatim(museum, false)[0]).toEqual({
+      name: 'Carnegie Museum of Art',
+      address: '4400 Forbes Avenue, Pittsburgh, Pennsylvania',
+      lat: 40.4437092,
+      lon: -79.9490541,
+    })
+  })
+
+  it('does not call a place by a bare house number', () => {
+    // This market comes back with the number 85 and no street.
+    expect(market[0].address).toMatchObject({ house_number: '85' })
+    expect(market[0].address).not.toHaveProperty('road')
+    expect(readNominatim(market, false)[0]).toMatchObject({ name: 'Pike Place Market', address: 'Seattle, Washington' })
+    expect(readNominatim(market, true)[0].name).toBe('Pike Place Market')
   })
 })
 
