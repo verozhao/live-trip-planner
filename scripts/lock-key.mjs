@@ -106,7 +106,7 @@ async function check(key) {
 
 say()
 say('This puts your TomTom key into the site, locked with a password.')
-say('A key is free and needs no bank card: https://developer.tomtom.com/user/register')
+say('A key is free and needs no bank card. How to get one: https://docs.tomtom.com/how-to-get-tomtom-api-key')
 say()
 
 const key = await ask('Paste your TomTom key here (it will not show), then press Enter: ', true)
