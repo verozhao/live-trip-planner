@@ -206,16 +206,56 @@ a {
   color: var(--soft);
 }
 
-.empty-roads {
-  margin: -8px 0 24px;
-  font-size: 14px;
+.unlock-line {
+  margin: -10px 0 22px;
   color: var(--soft);
+  font-size: 14.5px;
 }
 
-.empty-roads .text-button {
+.unlock-line .text-button {
   color: var(--cream);
 }
 
+.unlock-line + .order {
+  margin-top: -12px;
+}
+
+/* Route planning. Quiet when the order is fine, clear when a quicker one exists. */
+.order {
+  margin: -10px 0 24px;
+  color: var(--soft);
+  font-size: 14.5px;
+}
+
+.order-gain {
+  color: var(--cream);
+  font: 600 19px/1.25 var(--place);
+}
+
+.order-route {
+  margin: 6px 0 12px;
+  color: var(--cream);
+  line-height: 1.4;
+}
+
+.order .button {
+  margin: 8px 0 12px;
+}
+
+.order-route + .button {
+  margin-top: 0;
+}
+
+.order-end {
+  display: block;
+  margin-top: 4px;
+}
+
+.order-end select {
+  max-width: 100%;
+}
+
+.order-end select,
 .prefer select {
   font-size: 16px;
   appearance: none;
@@ -532,207 +572,71 @@ a {
   padding: 7px 10px 5px;
 }
 
-/* All four ways drawn to one clock. */
+/* The ways to go, one plain row each. */
 .ways {
-  position: relative;
-  margin: 18px -8px 4px;
-  padding: 24px 8px 0;
-}
-
-.clock {
-  position: absolute;
-  inset: 0 8px;
-  font-size: 12.5px;
-  font-feature-settings: 'tnum';
-  color: var(--soft);
-  pointer-events: none;
-}
-
-.clock span {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  transform: translateX(-50%);
-}
-
-.clock span::after {
-  content: '';
-  position: absolute;
-  left: 50%;
-  top: 21px;
-  bottom: 0;
-  width: 1px;
-  background: color-mix(in srgb, var(--cream) 20%, transparent);
-}
-
-.clock .clock-now {
-  left: 0;
-  transform: none;
-  color: var(--cream);
-  font-weight: 600;
-}
-
-.clock .clock-now::after {
-  left: 0;
-  background: color-mix(in srgb, var(--cream) 55%, transparent);
+  margin: 20px -10px 4px;
 }
 
 .way {
-  position: relative;
-  display: block;
-  width: calc(100% + 16px);
-  margin: 0 -8px;
-  padding: 10px 8px 9px;
-  border-radius: 9px;
-  color: color-mix(in srgb, var(--cream) 78%, var(--sign));
+  display: grid;
+  grid-template-columns: 18px 1fr auto;
+  gap: 3px 12px;
+  align-items: baseline;
+  width: 100%;
+  padding: 12px 10px 10px;
+  border-radius: 10px;
+  color: color-mix(in srgb, var(--cream) 80%, var(--sign));
 }
 
-.way .track {
-  opacity: 0.62;
-}
-
-.way:hover .track {
-  opacity: 0.85;
+/* A ring like the ones on the stops. It is filled for the way that is shown. */
+.way::before {
+  content: '';
+  box-sizing: border-box;
+  grid-row: 1 / span 2;
+  align-self: start;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  border: 2px solid currentColor;
+  border-radius: 50%;
 }
 
 .way:hover {
   color: var(--cream);
+  background: color-mix(in srgb, var(--cream) 5%, transparent);
 }
 
-.way-on {
-  background: color-mix(in srgb, var(--cream) 11%, transparent);
+.way-on,
+.way-on:hover {
+  background: color-mix(in srgb, var(--cream) 12%, transparent);
   color: var(--cream);
 }
 
-.way-on .track,
-.way-on:hover .track {
-  opacity: 1;
-}
-
-.way-text {
-  display: flex;
-  align-items: baseline;
-  gap: 9px;
-  margin-bottom: 6px;
+.way-on::before {
+  border-width: 6px;
 }
 
 .way-name {
+  grid-column: 2;
   font-weight: 700;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.way-note {
-  font-size: 13.5px;
-  white-space: nowrap;
+  font-size: 16.5px;
 }
 
 .way-time {
-  margin-left: auto;
-  font: 600 19px/1 var(--place);
+  grid-column: 3;
+  font: 600 20px/1 var(--place);
   white-space: nowrap;
 }
 
-.track {
-  position: relative;
-  display: block;
-  height: 18px;
+.way-note {
+  grid-column: 2 / -1;
+  font-size: 14.5px;
+  line-height: 1.35;
+  color: var(--soft);
 }
 
-.track-over {
-  mask-image: linear-gradient(to right, #000 82%, transparent);
-}
-
-.part {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  display: grid;
-  place-items: center;
-  min-width: 3px;
-  overflow: hidden;
-}
-
-.part b {
-  font-size: 12px;
-  line-height: 1;
-  padding-top: 2px;
-  white-space: nowrap;
-}
-
-.part-walk {
-  background: radial-gradient(circle closest-side, var(--cream) 92%, transparent) 0 50% / 8px 5px repeat-x;
-}
-
-.part-stay {
-  background: linear-gradient(var(--cream), var(--cream)) 0 50% / 100% 1px no-repeat;
-  opacity: 0.45;
-}
-
-.part-wait {
-  margin-block: 4px;
-  border: 1.5px solid color-mix(in srgb, var(--cream) 80%, transparent);
-  border-radius: 3px;
-}
-
-.part-transit {
-  border-radius: 3px;
-  box-shadow: inset 0 0 0 1.5px var(--cream);
-}
-
-.part-car {
-  background: var(--lamp);
-  border-radius: 3px 0 0 3px;
-}
-
-.part-car:last-child,
-.part-car:has(+ .part-walk),
-.part-car:has(+ .part-park) {
-  border-radius: 3px;
-}
-
-.part-delay {
-  background: var(--brake);
-  border-radius: 0 3px 3px 0;
-}
-
-.part-park {
-  position: absolute;
-  top: 0;
-  width: 18px;
-  height: 18px;
-  margin-left: -9px;
-  border-radius: 4px;
-  background: var(--cream);
-  color: var(--sign-deep);
-  font-weight: 800;
-  font-size: 12.5px;
-  line-height: 20.5px;
-  text-align: center;
-}
-
-.track-thin {
-  height: 6px;
-  margin-top: 9px;
-  opacity: 0.55;
-}
-
-.leg-closed:hover .track-thin {
-  opacity: 0.95;
-}
-
-.track-thin .part-walk {
-  background-size: 6px 4px;
-}
-
-.track-thin .part-wait {
-  margin-block: 1px;
-  border-width: 1px;
-}
-
-.track-thin .part-transit {
-  box-shadow: none;
+.way-on .way-note {
+  color: color-mix(in srgb, var(--cream) 88%, var(--sign));
 }
 
 .traffic-line,
@@ -749,46 +653,47 @@ a {
   padding-left: 38px;
 }
 
-.later {
+.others {
   margin-top: 14px;
 }
 
-.later h3 {
-  font: inherit;
-  font-size: 13.5px;
-  color: var(--soft);
-  margin-bottom: 2px;
+.others ul {
+  margin-top: 6px;
 }
 
-.later h3,
-.later button {
+.others li {
+  padding: 0;
+}
+
+.others button {
   display: grid;
-  grid-template-columns: 64px 1fr auto;
-  gap: 8px;
+  grid-template-columns: 1fr auto;
+  gap: 1px 12px;
+  width: calc(100% + 20px);
+  margin: 0 -10px;
+  padding: 9px 10px 7px;
+  border-radius: 8px;
+  color: var(--cream);
 }
 
-.later button {
-  width: calc(100% + 16px);
-  margin: 0 -8px;
-  padding: 8px 8px 5px;
-  border-radius: 7px;
-  font-feature-settings: 'tnum';
-}
-
-.later button:hover {
+.others button:hover {
   background: var(--sign-lift);
 }
 
-.later b {
+.others-times {
   font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-feature-settings: 'tnum';
+}
+
+.others b {
+  font: 600 17px/1.25 var(--place);
   white-space: nowrap;
 }
 
-.credit {
-  margin-top: 10px;
-  font-size: 13px;
+.others-how {
+  grid-column: 1 / -1;
+  font-size: 14px;
   color: var(--soft);
 }
 
@@ -1243,6 +1148,18 @@ a {
   padding: 3px 0;
 }
 
+.settings .fold {
+  margin-top: 14px;
+}
+
+.settings .fold .key-form {
+  margin-top: 12px;
+}
+
+.key-form {
+  margin-top: 14px;
+}
+
 .key-form label {
   display: block;
   margin-bottom: 5px;
@@ -1259,13 +1176,8 @@ a {
   padding-inline: 20px;
 }
 
-.key-good,
 .key-bad {
   margin-top: 8px;
-}
-
-.key-good {
-  color: var(--lamp);
 }
 
 .key-bad {

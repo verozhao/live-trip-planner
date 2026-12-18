@@ -23,3 +23,12 @@ What is live and what is not
 Publishing: every change on `main` is put online by GitHub Pages through `.github/workflows/publish.yml`.
 
 Data: [Transitous](https://transitous.org/sources/) (transit and walking, for open source and non-commercial use), [FOSSGIS OSRM](https://routing.openstreetmap.de/about.html), [OpenStreetMap](https://www.openstreetmap.org/copyright), [OpenFreeMap](https://openfreemap.org), Valhalla, Photon, Nominatim, Postpass and TomTom.
+
+Updated 2026-12-18: route planning and a built-in traffic key. With three or more stops the page works out the quickest order and offers it, with the time it saves. Each way to go is now one plain line of words. The site can carry its own TomTom key, locked with a password.
+
+```bash
+npm run lock-key   # asks for your TomTom key and gives you a password, then writes public/traffic-key.json
+```
+
+- The locked key is safe to publish. Only someone with the password can use it, once per device.
+- With the key, car and taxi times and the order of the stops are counted with the traffic of the moment.

@@ -12,7 +12,7 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 import './map.css'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import { useEffect, useRef, useState } from 'react'
-import { boxOf } from '../lib/geo'
+import { boxOf, metersBetween } from '../lib/geo'
 import type { LngLat, Stop } from '../lib/types'
 import type { ParkingSpot } from '../services/parking'
 import { startingCity } from './cities'
@@ -318,7 +318,11 @@ export function MapView(props: Props) {
   useEffect(() => {
     const map = mapRef.current
     if (!map) return
-    pins.current = props.stops.map((s, i) => {
+    // A round trip ends where it starts. One ring and one name are enough for that place.
+    const firstThere = (s: Stop, i: number) =>
+      props.stops.findIndex((o) => metersBetween([o.lon, o.lat], [s.lon, s.lat]) < 25) === i
+    pins.current = props.stops.flatMap((s, i) => {
+      if (!firstThere(s, i)) return []
       const pin = el('button', 'pin') as HTMLButtonElement
       pin.type = 'button'
       const name = el('span', 'pin-name', s.name)
@@ -327,7 +331,7 @@ export function MapView(props: Props) {
         e.stopPropagation()
         now.current.onStop(i)
       })
-      return { name, marker: new Marker({ element: pin }).setLngLat([s.lon, s.lat]).addTo(map) }
+      return [{ name, marker: new Marker({ element: pin }).setLngLat([s.lon, s.lat]).addTo(map) }]
     })
     const settle = tidy.current
     settle()

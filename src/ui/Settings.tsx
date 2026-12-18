@@ -1,37 +1,109 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Look } from '../map/style'
+import { type Locked, unlock } from '../lib/lock'
 import { checkTrafficKey } from '../services/car'
 import { CloseIcon } from './icons'
 
 interface Props {
   look: Look
   trafficKey: string
+  /** The traffic key that comes with the site, locked with a password. */
+  builtIn: Locked | null
   onLook: (look: Look) => void
-  onTrafficKey: (key: string) => void
+  /** `from` says which built-in key this one was unlocked from, so a replaced key is asked for again. */
+  onTrafficKey: (key: string, from?: string) => void
   onClose: () => void
 }
 
 /** Filled in when the site is published, so the address of the project is not written in the code. */
 const projectPage: string | undefined = import.meta.env.VITE_PROJECT_URL
 
-export function Settings({ look, trafficKey, onLook, onTrafficKey, onClose }: Props) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  const [draft, setDraft] = useState(trafficKey)
-  const [state, setState] = useState<{ busy?: boolean; good?: boolean; text?: string }>({})
+/** The password field for the built-in key. A real form, so that password managers offer to remember it. */
+function Unlock({ builtIn, onDone }: { builtIn: Locked; onDone: (key: string) => void }) {
+  const [state, setState] = useState<{ busy?: boolean; text?: string }>({})
+  return (
+    <form
+      className="key-form"
+      onSubmit={async (e) => {
+        e.preventDefault()
+        const password = String(new FormData(e.currentTarget).get('password') ?? '')
+        setState({ busy: true })
+        const key = await unlock(builtIn, password)
+        if (key) onDone(key)
+        else setState({ text: 'That is not the password.' })
+      }}
+    >
+      <input type="text" name="username" autoComplete="username" defaultValue="Live Trip Planner" hidden readOnly />
+      <label htmlFor="traffic-password">Password</label>
+      <div className="key-row">
+        <input id="traffic-password" name="password" type="password" autoComplete="current-password" required autoFocus />
+        <button type="submit" className="button" disabled={state.busy}>
+          {state.busy ? 'Checking' : 'Unlock'}
+        </button>
+      </div>
+      <p role="status" className="key-bad">
+        {state.text}
+      </p>
+    </form>
+  )
+}
 
-  useEffect(() => dialog.current?.showModal(), [])
-
+/** For someone who has a TomTom key of their own. It stays in this browser. */
+function OwnKey({ onTrafficKey }: Pick<Props, 'onTrafficKey'>) {
+  const [draft, setDraft] = useState('')
+  const [state, setState] = useState<{ busy?: boolean; text?: string }>({})
   const save = async () => {
     const key = draft.trim()
     setState({ busy: true })
     const result = await checkTrafficKey(key)
-    if (result.ok) {
-      onTrafficKey(key)
-      setState({ good: true, text: 'It works. Drive, Uber and Lyft times now include the traffic on the road.' })
-    } else {
-      setState({ text: result.why })
-    }
+    if (result.ok) onTrafficKey(key)
+    else setState({ text: result.why })
   }
+  return (
+    <form
+      className="key-form"
+      onSubmit={(e) => {
+        e.preventDefault()
+        void save()
+      }}
+    >
+      <ol className="how">
+        <li>
+          <a href="https://docs.tomtom.com/how-to-get-tomtom-api-key" target="_blank" rel="noopener">
+            Make a TomTom account
+          </a>{' '}
+          and copy the key it gives you. It is free and needs no bank card.
+        </li>
+        <li>Paste it here. It stays in this browser and only goes to TomTom.</li>
+      </ol>
+      <label htmlFor="traffic-key">TomTom key</label>
+      <div className="key-row">
+        <input
+          id="traffic-key"
+          type="text"
+          autoComplete="off"
+          spellCheck={false}
+          value={draft}
+          onChange={(e) => {
+            setDraft(e.target.value)
+            setState({})
+          }}
+        />
+        <button type="submit" className="button" disabled={!draft.trim() || state.busy}>
+          {state.busy ? 'Checking' : 'Save key'}
+        </button>
+      </div>
+      <p role="status" className="key-bad">
+        {state.text}
+      </p>
+    </form>
+  )
+}
+
+export function Settings({ look, trafficKey, builtIn, onLook, onTrafficKey, onClose }: Props) {
+  const dialog = useRef<HTMLDialogElement>(null)
+
+  useEffect(() => dialog.current?.showModal(), [])
 
   return (
     <dialog
@@ -46,65 +118,36 @@ export function Settings({ look, trafficKey, onLook, onTrafficKey, onClose }: Pr
           <CloseIcon />
         </button>
         <h2 id="settings-title">Live traffic</h2>
-        <p>
-          Traffic data needs a free key from TomTom. No bank card is needed, and it covers 20,000 routes a month.
-        </p>
-        <ol className="how">
-          <li>
-            <a href="https://docs.tomtom.com/how-to-get-tomtom-api-key" target="_blank" rel="noopener">
-              Make a TomTom account
-            </a>{' '}
-            and copy the key it gives you.
-          </li>
-          <li>Paste it here.</li>
-        </ol>
-        <form
-          className="key-form"
-          onSubmit={(e) => {
-            e.preventDefault()
-            void save()
-          }}
-        >
-          <label htmlFor="traffic-key">TomTom key</label>
-          <div className="key-row">
-            <input
-              id="traffic-key"
-              type="text"
-              autoComplete="off"
-              spellCheck={false}
-              value={draft}
-              onChange={(e) => {
-                setDraft(e.target.value)
-                setState({})
-              }}
-            />
-            <button type="submit" className="button" disabled={!draft.trim() || state.busy}>
-              {state.busy ? 'Checking' : 'Save key'}
-            </button>
-          </div>
-          <p role="status" className={state.good ? 'key-good' : 'key-bad'}>
-            {state.text}
-          </p>
-          <p className="fine">
-            The key stays in this browser and only goes to TomTom.
-            {trafficKey && (
-              <>
-                {' '}
-                <button
-                  type="button"
-                  className="text-button"
-                  onClick={() => {
-                    onTrafficKey('')
-                    setDraft('')
-                    setState({ text: 'The key is gone. Drive times are for an empty road again.' })
-                  }}
-                >
-                  Remove key
-                </button>
-              </>
-            )}
-          </p>
-        </form>
+        {trafficKey ? (
+          <>
+            <p>
+              Live traffic is on for this device. Car and taxi times, and the best order of your stops, are counted with the
+              traffic of the moment.
+            </p>
+            <p className="fine">
+              <button type="button" className="text-button" onClick={() => onTrafficKey('')}>
+                Turn it off on this device
+              </button>
+            </p>
+          </>
+        ) : builtIn ? (
+          <>
+            <p>
+              Enter the password to plan with live traffic on this device: car and taxi times, and the best order of your
+              stops. You only have to do this once here.
+            </p>
+            <Unlock builtIn={builtIn} onDone={(key) => onTrafficKey(key, builtIn.salt)} />
+            <details className="fold">
+              <summary>Use a TomTom key of your own</summary>
+              <OwnKey onTrafficKey={onTrafficKey} />
+            </details>
+          </>
+        ) : (
+          <>
+            <p>Planning with the traffic of the moment needs a key from TomTom.</p>
+            <OwnKey onTrafficKey={onTrafficKey} />
+          </>
+        )}
 
         <h2>Map</h2>
         <div className="choice" role="radiogroup" aria-label="Map colors">

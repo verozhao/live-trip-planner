@@ -9,7 +9,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "lint": "oxlint src"
+    "lint": "oxlint src",
+    "lock-key": "node --experimental-strip-types --no-warnings scripts/lock-key.mjs"
   },
   "dependencies": {
     "@fontsource-variable/besley": "^5.3.1",

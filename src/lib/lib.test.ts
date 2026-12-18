@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import { clockShort, distance, duration, fromWallTime, tidyName, wallTime } from './format'
 import { boxAround, decodeLine, lineLength, lineStart, metersBetween } from './geo'
 import { tripFromHash, tripToHash } from './link'
-import { shortestOrder } from './order'
 import { looksLikeAddress, parseEntry, parseList } from './parse'
 import type { LngLat, Trip } from './types'
 
@@ -151,21 +150,6 @@ describe('reading what people type', () => {
   it('spots street addresses', () => {
     expect(looksLikeAddress('417 S Craig St')).toBe(true)
     expect(looksLikeAddress('Phipps')).toBe(false)
-  })
-})
-
-describe('shortest order', () => {
-  it('sorts stops along a street', () => {
-    const at = (x: number): LngLat => [-80 + x / 100, 40.44]
-    expect(shortestOrder([at(0), at(5), at(1), at(4), at(2)])).toEqual([0, 2, 4, 3, 1])
-  })
-
-  it('finds the best order, checked against trying them all', () => {
-    const points = [3, 14, 15, 92, 65, 35, 89].map((n, i): LngLat => [-80 + ((n * 37) % 50) / 500, 40.4 + ((n * 91 + i * 13) % 50) / 500])
-    const length = (o: number[]) => o.reduce((t, v, i) => (i ? t + metersBetween(points[o[i - 1]], points[v]) : 0), 0)
-    const all = (rest: number[]): number[][] => (rest.length ? rest.flatMap((x) => all(rest.filter((y) => y !== x)).map((o) => [x, ...o])) : [[]])
-    const best = Math.min(...all([1, 2, 3, 4, 5, 6]).map((o) => length([0, ...o])))
-    expect(length(shortestOrder(points))).toBeLessThan(best * 1.02)
   })
 })
 

@@ -21,6 +21,7 @@ interface Props {
   openKey: string | null
   hasTrafficKey: boolean
   trafficIssue: string | null
+  trafficLabel: string
   onOpen: (key: string | null) => void
   onChoose: (key: string, change: Partial<LegChoice>) => void
   onRename: (id: string, name: string) => void
@@ -121,6 +122,7 @@ export function TripList(props: Props) {
                     open
                     hasTrafficKey={props.hasTrafficKey}
                     trafficIssue={props.trafficIssue}
+                    trafficLabel={props.trafficLabel}
                     onOpen={() => onOpen(leg.id)}
                     onClose={() => onOpen(null)}
                     onChoose={(change) => props.onChoose(leg.id, change)}
