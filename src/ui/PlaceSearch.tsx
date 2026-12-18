@@ -58,67 +58,87 @@ function optionsFor(query: string, found: Place[]): Option[] {
 
 export function PlaceSearch({ placeholder, label, autoFocus, near, onPick, onList }: Props) {
   const [text, setText] = useState('')
-  const [found, setFound] = useState<Place[]>([])
-  const [busy, setBusy] = useState(false)
+  /** The last search that came back, together with the words it was for. */
+  const [result, setResult] = useState<{ query: string; places: Place[]; failed: boolean } | null>(null)
+  /** True while an exact address or the device's own position is being looked up. */
+  const [working, setWorking] = useState(false)
   const [message, setMessage] = useState('')
   /** Row picked with the arrow keys. The mouse only highlights, so a resting pointer never changes what Enter does. */
   const [active, setActive] = useState(-1)
   const [focused, setFocused] = useState(false)
   const field = useRef<HTMLInputElement>(null)
-  const eager = useRef(false)
+  /** The words Enter was pressed for while their search was still on its way. */
+  const wanted = useRef<string | null>(null)
+  const latest = useRef(text)
+  latest.current = text
   const id = useId()
   const entry = parseEntry(text)
   const query = entry?.query ?? ''
+  const searchable = query.length >= 2 && !entry?.at
+  // Worked out while drawing and not in an effect. An effect runs a moment later, and an Enter that came
+  // in that moment took a result for earlier words, or skipped the search.
+  const fresh = searchable && result?.query === query
+  const found = searchable ? (result?.places ?? []) : []
+  const busy = working || (searchable && !fresh)
 
   useEffect(() => {
     if (autoFocus && matchMedia('(hover: hover)').matches) field.current?.focus()
   }, [autoFocus])
 
   useEffect(() => {
-    setActive(-1)
-    setMessage('')
-    eager.current = false
-    if (query.length < 2 || entry?.at) {
-      setFound([])
-      setBusy(false)
-      return
-    }
+    if (!searchable) return
     const stop = new AbortController()
-    setBusy(true)
     const timer = setTimeout(async () => {
+      let places: Place[] = []
+      let failed = false
       try {
-        const places = await searchPlaces(query, near(), stop.signal)
-        setFound(places)
-        if (eager.current) {
-          eager.current = false
-          void pick(optionsFor(query, places)[0] ?? { kind: 'exact', query })
-        }
-        setMessage(places.length || looksLikeAddress(query) ? '' : 'Nothing by that name. Add a city, or try the street address.')
+        places = await searchPlaces(query, near(), stop.signal)
       } catch {
-        if (stop.signal.aborted) return
-        setFound([])
-        setMessage('Search did not answer. Check your connection and try again.')
+        failed = true
       }
-      if (!stop.signal.aborted) setBusy(false)
+      if (stop.signal.aborted) return
+      setResult({ query, places, failed })
+      if (wanted.current === query) {
+        wanted.current = null
+        void pick(optionsFor(query, places)[0] ?? { kind: 'exact', query })
+      }
     }, 220)
     return () => {
       clearTimeout(timer)
       stop.abort()
     }
     // `near` is read when the search starts, so it does not need to restart one.
-  }, [query])
+  }, [query, searchable])
 
   const options: Option[] = !text.trim()
     ? [{ kind: 'here' }]
-    : !busy && !found.length && query.length > 3
+    : fresh && !found.length
       ? [{ kind: 'exact', query }]
       : optionsFor(query, found)
 
-  const finish = (place: Place) => {
-    onPick(named(place, entry?.label))
-    setText('')
-    setFound([])
+  const hint =
+    message ||
+    (!fresh
+      ? ''
+      : result?.failed
+        ? 'Search did not answer. Press Enter to try the address lookup.'
+        : found.length || looksLikeAddress(query)
+          ? ''
+          : 'Nothing by that name. Add a city, or try the street address.')
+
+  /** Every change of the words, typed or not, also cancels an Enter that was waiting for the old ones. */
+  const change = (next: string) => {
+    wanted.current = null
     setMessage('')
+    setActive(-1)
+    setText(next)
+  }
+
+  const finish = (place: Place) => {
+    onPick(named(place, parseEntry(latest.current)?.label))
+    change('')
+    // The next place is searched around this one, so the old results no longer fit.
+    setResult(null)
     // With a real keyboard the next place can be typed right away. On a phone the keyboard should get out of the way.
     if (matchMedia('(hover: hover)').matches) field.current?.focus()
     else field.current?.blur()
@@ -126,7 +146,7 @@ export function PlaceSearch({ placeholder, label, autoFocus, near, onPick, onLis
 
   const pick = async (o: Option) => {
     if (o.kind === 'place') return finish(o.place)
-    setBusy(true)
+    setWorking(true)
     setMessage('')
     try {
       if (o.kind === 'here') {
@@ -136,25 +156,26 @@ export function PlaceSearch({ placeholder, label, autoFocus, near, onPick, onLis
       } else {
         const [first] = await lookUpAddress(o.query, near())
         if (first) finish(first)
-        else setMessage('No such address was found. Check the number and add the city.')
+        else setMessage('Nothing was found for that. Check the spelling and add the city.')
       }
     } catch (e) {
       setMessage(o.kind === 'here' && e instanceof Error ? e.message : 'The address lookup did not answer. Try again.')
     }
-    setBusy(false)
+    setWorking(false)
   }
 
   const enter = async () => {
     if (entry?.at) {
-      setBusy(true)
+      setWorking(true)
       finish(await nameOfPoint(entry.at.lat, entry.at.lon))
-      setBusy(false)
+      setWorking(false)
       return
     }
     if (active >= 0 && options[active]) return pick(options[active])
-    // Enter came faster than the results: take the best one as soon as they are here.
-    if (busy) eager.current = true
-    else if (text.trim() && options[0]) await pick(options[0])
+    if (!searchable) return
+    // The results on screen can still be for earlier words. Then the search for these words picks when it is back.
+    if (!fresh) wanted.current = query
+    else if (options[0]) await pick(options[0])
   }
 
   const onKey = (e: KeyboardEvent) => {
@@ -166,7 +187,7 @@ export function PlaceSearch({ placeholder, label, autoFocus, near, onPick, onLis
       e.preventDefault()
       void enter()
     } else if (e.key === 'Escape') {
-      if (text) setText('')
+      if (text) change('')
       else field.current?.blur()
     }
   }
@@ -193,7 +214,7 @@ export function PlaceSearch({ placeholder, label, autoFocus, near, onPick, onLis
         aria-activedescendant={active >= 0 ? `${id}-${active}` : undefined}
         placeholder={placeholder}
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => change(e.target.value)}
         onKeyDown={onKey}
         onPaste={(e) => {
           const pasted = e.clipboardData.getData('text')
@@ -238,7 +259,7 @@ export function PlaceSearch({ placeholder, label, autoFocus, near, onPick, onLis
         </ul>
       )}
       <p className="search-message" role="status">
-        {message}
+        {hint}
       </p>
     </div>
   )

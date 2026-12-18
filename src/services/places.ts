@@ -1,6 +1,7 @@
 import { tidyName } from '../lib/format'
 import { metersBetween } from '../lib/geo'
 import { getJson, spaced } from '../lib/net'
+import { looksLikeAddress } from '../lib/parse'
 import type { LngLat, Place } from '../lib/types'
 
 /** Search as you type, from OpenStreetMap data. Run for free by komoot. */
@@ -88,15 +89,23 @@ interface NominatimRow {
   address?: Record<string, string>
 }
 
-export function readNominatim(rows: NominatimRow[]): Place[] {
+/**
+ * Someone who typed a house number wants to see that address on the stop. Someone who typed a name wants the name
+ * back, with the street as the second line.
+ */
+export function readNominatim(rows: NominatimRow[], addressFirst: boolean): Place[] {
   return rows.map((r) => {
     const a = r.address ?? {}
-    const street = [a.house_number, a.road].filter(Boolean).join(' ')
+    // A house number alone, without its street, says nothing.
+    const street = a.road ? [a.house_number, a.road].filter(Boolean).join(' ') : ''
     const town = a.city ?? a.town ?? a.village ?? a.hamlet ?? a.suburb ?? a.county ?? ''
-    const name = street || r.name || r.display_name.split(',')[0]
+    const own = r.name || r.display_name.split(',')[0].trim()
+    const name = addressFirst ? street || own : own || street
+    // The same parts the quick search gives, so a stop looks the same whichever of the two found it.
+    const rest = [street, town, a.state, a.country_code === 'us' ? '' : a.country]
     return {
       name,
-      address: [town, a.state, a.postcode].filter((x) => x && x !== name).join(', '),
+      address: rest.filter((x) => x && x !== name).join(', '),
       lat: Number(r.lat),
       lon: Number(r.lon),
     }
@@ -113,7 +122,7 @@ export async function lookUpAddress(query: string, near: Near | null, signal?: A
   const rows = await spaced('nominatim', 1100, () =>
     getJson<NominatimRow[]>(`${NOMINATIM}?${q}`, { signal, timeoutMs: 10000 }),
   )
-  return readNominatim(rows)
+  return readNominatim(rows, looksLikeAddress(query))
 }
 
 /** Names a point on the map. Falls back to its coordinates when nothing is known there. */
