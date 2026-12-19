@@ -123,28 +123,31 @@ let key = ''
 /** True when the key that was here stays and only its password changes. */
 let kept = false
 if (before) {
-  say('A locked key is here already.')
-  say('  To give it a new password: press Enter.')
-  say('  To put in a different key: paste it (it will not show), then press Enter.')
-  key = await ask('> ', true)
-  while (!key) {
-    const old = await ask('Type the password it has now (it will not show), then press Enter: ', true)
-    if (!old) {
-      say('Nothing was changed.')
-      exit(0)
-    }
+  say('A locked key is here already. To change its password, first type the password it has now.')
+  say('(To put in a different TomTom key instead, just press Enter.)')
+  for (;;) {
+    // What is typed here is only tried on the locked key, on this computer. It is not sent anywhere.
+    const old = await ask('The password it has now (it will not show), then press Enter: ', true)
+    if (!old) break
     key = (await unlock(before, old)) ?? ''
-    if (key) kept = true
-    else say('That is not the password. Try again, or press Enter to stop.')
+    if (key) {
+      kept = true
+      break
+    }
+    say('That is not the password it has now. Try again. Or just press Enter to put in a different key.')
   }
 } else {
   say('A key is free and needs no bank card. How to get one: https://docs.tomtom.com/how-to-get-tomtom-api-key')
-  say()
-  key = await ask('Paste your TomTom key here (it will not show), then press Enter: ', true)
 }
-if (key.length < 16 || /\s/.test(key)) {
-  say('That does not look like a key. Nothing was changed.')
-  exit(1)
+while (!kept) {
+  say()
+  key = await ask(`Paste your TomTom key here (it will not show), then press Enter${before ? '. Or just press Enter to stop' : ''}: `, true)
+  if (key.length >= 16 && !/\s/.test(key)) break
+  if (!key) {
+    say('Nothing was changed.')
+    exit(before ? 0 : 1)
+  }
+  say('That does not look like a TomTom key. A key is one long word of letters and digits, without spaces.')
 }
 
 // A key that was here already was checked when it was put in. Changing its password needs nothing from TomTom.
@@ -172,10 +175,11 @@ if (!kept) {
 }
 say()
 
+say(kept ? 'That is right. Now its new password.' : 'Now the password to lock the key with.')
 let password = ''
 let form = 'code'
 for (;;) {
-  const own = await ask('Press Enter to get a strong password. Or type your own, 4 letters or digits or more (it will not show): ', true)
+  const own = await ask('Type your own, 4 letters or digits or more (it will not show). Or just press Enter to get a strong one: ', true)
   if (!own) {
     password = newCode()
     break
