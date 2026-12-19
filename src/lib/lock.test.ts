@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isLocked, lock, newCode, unlock } from './lock'
+import { MOST_STIRS, isLocked, lock, newCode, unlock } from './lock'
 
 // Far fewer stirs than the real thing, so the tests are quick. The real number is checked once below.
 const QUICK = 100000
@@ -43,6 +43,17 @@ describe('locking the built-in key', () => {
     const locked = await lock('key', 'a password', 'text')
     expect(locked.iterations).toBe(600000)
     expect(await unlock(locked, 'a password')).toBe('key')
+  })
+
+  it('takes a short password of digits, and allows the many stirs it gets', async () => {
+    const locked = await lock('key', '4821', 'text', QUICK)
+    expect(await unlock(locked, '4821')).toBe('key')
+    expect(await unlock(locked, '4822')).toBeNull()
+    // Digits typed full width, as keyboards for Chinese and Japanese can, are the same digits.
+    expect(await unlock(locked, '\uff14\uff18\uff12\uff11')).toBe('key')
+    // The setup command asks for the most stirs for a short password. More than that is not a locked key.
+    expect(isLocked({ ...locked, iterations: MOST_STIRS })).toBe(true)
+    expect(isLocked({ ...locked, iterations: MOST_STIRS + 1 })).toBe(false)
   })
 
   it('refuses things that are not a locked key', () => {
